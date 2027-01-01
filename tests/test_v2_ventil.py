@@ -237,7 +237,8 @@ async def fan_turn_on(version):
 async def fan_low_from_off(version):
     sent = []
     device = types.SimpleNamespace(
-        state={"state": False, "wind_speed": "off", "speed_list": ["low", "mid", "high"]})
+        state={"state": False, "wind_speed": "off" if version else 0,
+               "speed_list": ["low", "mid", "high"] if version else [1, 2, 3]})
     api = types.SimpleNamespace(version=version) if version else types.SimpleNamespace()
     entity = fan.BestinFan(device, types.SimpleNamespace(api=api))
 
@@ -249,18 +250,18 @@ async def fan_low_from_off(version):
     return sent
 
 
-# The app sends "low" to an off fan; other gateways keep sending "on".
+# Each gateway has its own power-on and speed command format.
 check("v2 33% from off sends low", asyncio.run(fan_low_from_off("Smart Home 2.0")),
       [(None, {"set_percentage": "low"})])
 check("v1 33% from off unchanged", asyncio.run(fan_low_from_off("Smart Home 1.0")),
       [("on", {})])
-check("RS-485 33% from off unchanged", asyncio.run(fan_low_from_off(None)),
-      [("on", {})])
+check("RS-485 33% from off sends power then low", asyncio.run(fan_low_from_off(None)),
+      [(True, {}), (None, {"set_percentage": 1})])
 check("v2 turn_on honours percentage", asyncio.run(fan_turn_on("Smart Home 2.0")),
       [("set_percentage", 100), ("enqueue", "on")])
 check("v1 turn_on unchanged", asyncio.run(fan_turn_on("Smart Home 1.0")),
       [("enqueue", "on"), ("enqueue", "on")])
-check("RS-485 turn_on unchanged", asyncio.run(fan_turn_on(None)),
-      [("enqueue", True), ("enqueue", True)])
+check("RS-485 turn_on honours percentage", asyncio.run(fan_turn_on(None)),
+      [("set_percentage", 100), ("enqueue", True)])
 print("\nall passed" if not failures else f"\nFAILURES: {failures}")
 sys.exit(1 if failures else 0)

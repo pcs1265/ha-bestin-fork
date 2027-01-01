@@ -824,9 +824,25 @@ class BestinController:
             # 명령을 아직 보내지 않았으면 맞춰 볼 것이 없습니다 (laz- 의 포크).
             # Nothing sent yet, so nothing to match (from laz-'s fork).
             return
-        general_gateway = self.gateway_type == "General"
         header_byte = command_packet[1]
+        if header_byte == 0x61 and len(command_packet) == 10:
+            # Fan frames use the same opcode and sequence offsets on every gateway.
+            if len(packet) != 10 or packet[1] != header_byte or packet[3] != command_packet[3]:
+                return
+            opcode = command_packet[2]
+            if packet[2] == (opcode | 0x80):
+                queue["acknowledgment"] = packet
+            elif packet[2] == 0x80:
+                # A status reply can also confirm the requested field.
+                if (
+                    (opcode == 0x01 and (packet[5] & 1) == (command_packet[5] & 1))
+                    # An off fan can retain its last speed.
+                    or (opcode == 0x03 and packet[5] & 1 and packet[6] == command_packet[6])
+                ):
+                    queue["acknowledgment"] = packet
+            return
 
+        general_gateway = self.gateway_type == "General"
         offset = 2 if general_gateway and len(command_packet) == 10 else 3
         command_4bit = 0x9 if not general_gateway or header_byte == 0x28 else 0x8
 
@@ -937,12 +953,18 @@ class BestinController:
                 for room_id, state in device_state.items():
                     device_id = f"energy_{room_id}"
                     self.set_device(device_id, state, is_sub=True)
+        elif packet_len == 10 and header == 0x61:
+            # Echoes and command ACKs do not carry the complete fan state.
+            if command == 0x80:
+                room_id, device_state = self.parse_fan(packet)
+                self.set_device(f"fan_{room_id}", device_state)
+                return True
+            return command in (0x00, 0x01, 0x03, 0x81, 0x83)
         elif packet_len == 10 and command != 0x00:
             parser_mapping = {
                 0x31: (self.parse_gas, "gas"),
                 0x32: (self.parse_gas, "gas"),
                 0x41: (self.parse_doorlock, "doorlock"),
-                0x61: (self.parse_fan, "fan"),
             }
             if header in parser_mapping:
                 parse_func, device_type = parser_mapping[header]
@@ -1020,7 +1042,9 @@ class BestinController:
     
     async def handle_packet_queue(self, queue: dict):
         """Handle a packet from the queue"""
-        await self.send_packet_queue(queue)
+        # A reply can arrive between queue iterations. Complete it without resending.
+        if queue["device_type"] != "fan" or not queue["acknowledgment"]:
+            await self.send_packet_queue(queue)
         acknowledgment = queue["acknowledgment"]
         send_retry = queue["send_retry"]
         max_retry = self.entry.options.get("max_send_retry", DEFAULT_MAX_SEND_RETRY)

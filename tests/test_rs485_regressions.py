@@ -97,6 +97,7 @@ for name in (
     "serial_asyncio_fast",
 ):
     _module(name)
+sys.modules["homeassistant.components.fan"].SERVICE_SET_PERCENTAGE = "set_percentage"
 _module(
     "homeassistant.components.climate",
     DOMAIN="climate",
@@ -594,7 +595,7 @@ _module("homeassistant.util")
 _module(
     "homeassistant.util.percentage",
     ordered_list_item_to_percentage=lambda items, item: (items.index(item) + 1) * 100 // len(items),
-    percentage_to_ordered_list_item=lambda items, pct: items[0],
+    percentage_to_ordered_list_item=lambda items, pct: items[(pct * len(items) + 99) // 100 - 1],
 )
 sys.modules["homeassistant.const"].STATE_ON = "on"
 sys.modules["homeassistant.const"].STATE_OFF = "off"
@@ -602,7 +603,10 @@ fan = _load("fan")
 
 for label, on_off, speed, want in (
     ("stopped (speed 0)", 0x00, 0x00, 0),
+    ("stopped (retained speed 1)", 0x00, 0x01, 0),
+    ("stopped (retained speed 3)", 0x00, 0x03, 0),
     ("speed 1", 0x01, 0x01, 33),
+    ("speed 2", 0x01, 0x02, 66),
     ("speed 3", 0x01, 0x03, 100),
 ):
     packet = bytearray(10)
@@ -971,6 +975,104 @@ check("an outside temperature above 60 is ignored", ctrl_o.parse_special_functio
 _, fan_state = new_ctrl().parse_fan(bytearray.fromhex("0261809d801102000000"))
 check("fan retains power and speed", (fan_state["state"], fan_state["wind_speed"]), (True, 2))
 check("fan does not advertise presets", "preset_modes" in fan_state or "preset_mode" in fan_state, False)
+
+# --- Local ventilation display and command regressions ----------------------
+fan_ctrl = new_ctrl()
+fan_ctrl.gateway_type = "General"
+fan_ctrl.timestamp = 0x35
+fan_states = []
+fan_ctrl.set_device = lambda device_id, state, **kw: fan_states.append((device_id, state))
+
+def fan_frame(opcode, seq=0x35, mode=0, speed=1):
+    packet = bytearray([2, 0x61, opcode, seq, 0, mode, speed, 0, 0, 0])
+    packet[-1] = fan_ctrl.calculate_checksum(packet)
+    return packet
+
+# This real status shape (off, retained speed 1) appears in packet_dump.txt.
+fan_ctrl.handle_device_packet(fan_frame(0x80, mode=0, speed=1))
+check("fan status creates the expected device", fan_states[-1][0], "fan_0")
+check("fan status off", fan_states[-1][1]["state"], False)
+for op in (0x00, 0x01, 0x03, 0x07, 0x81, 0x83, 0x87):
+    fan_ctrl.handle_device_packet(fan_frame(op, mode=0x11, speed=3))
+check("fan requests and command ACKs do not overwrite reported state", len(fan_states), 1)
+fan_ctrl.handle_device_packet(fan_frame(0x80, mode=0x11, speed=3))
+check("fan on status", fan_states[-1][1]["state"], True)
+
+async def local_fan_commands():
+    entity = object.__new__(fan.BestinFan)
+    entity._version_exists = False
+    entity._is_v2 = False
+    entity._speed_list = [1, 2, 3]
+    entity._device_info = types.SimpleNamespace(state=fan_states[0][1])
+    async def enqueue(value=None, **kwargs):
+        await fan_ctrl.enqueue_command("bestin_fan_0", value, **kwargs)
+    entity.enqueue_command = enqueue
+    def queued():
+        return [(q["sub_type"], q["value"]) for q in fan_ctrl.queue.queue]
+    await entity.async_turn_on(percentage=100)
+    check("Matter turn on with high speed sends on then high",
+          queued(), [(None, True), ("set_percentage", 3)])
+    fan_ctrl.queue.queue.clear()
+    await entity.async_set_percentage(66)
+    check("speed from off sends on then medium",
+          queued(), [(None, True), ("set_percentage", 2)])
+    fan_ctrl.queue.queue.clear()
+    entity._device_info.state = fan_states[-1][1]
+    await entity.async_set_percentage(33)
+    check("speed when already on sends only speed", queued(), [("set_percentage", 1)])
+    fan_ctrl.queue.queue.clear()
+    await entity.async_set_percentage(0)
+    check("zero percent sends off", queued(), [(None, False)])
+    fan_ctrl.queue.queue.clear()
+
+asyncio.run(local_fan_commands())
+
+power_command = fan_ctrl.make_fan_packet(0x35, 0, 0, None, True)
+for reply, expected in ((fan_frame(0x81), True), (fan_frame(0x80, mode=1), True),
+                        (fan_frame(0x80, mode=0), False), (fan_frame(0x83), False)):
+    item = {"command_packet": power_command, "acknowledgment": None}
+    fan_ctrl.validate_response(reply, item)
+    check(f"fan power response {reply.hex()}", item["acknowledgment"] is not None, expected)
+
+fan_command = fan_ctrl.make_fan_packet(0x35, 0, 0, "set_percentage", 3)
+for gateway in ("General", "Gen2", "AIO"):
+    fan_ctrl.gateway_type = gateway
+    for label, reply, expected in (
+        ("matching dedicated ACK", fan_frame(0x83), True),
+        ("matching state reply", fan_frame(0x80, mode=1, speed=3), True),
+        ("retained speed while off", fan_frame(0x80, mode=0, speed=3), False),
+        ("wrong speed", fan_frame(0x80, mode=1, speed=1), False),
+        ("different sequence", fan_frame(0x83, seq=0x36), False),
+        ("wrong command", fan_frame(0x81), False),
+        ("request echo", fan_command, False),
+        ("truncated ACK", fan_frame(0x83)[:-1], False),
+    ):
+        item = {"command_packet": fan_command, "acknowledgment": None}
+        fan_ctrl.validate_response(reply, item)
+        check(f"{gateway} fan ACK: {label}", item["acknowledgment"] is not None, expected)
+
+async def fan_queue_ack():
+    ctrl = new_ctrl()
+    ctrl.gateway_type = "General"
+    ctrl.timestamp = 0x35
+    ctrl.entry = types.SimpleNamespace(options={})
+    sent = []
+
+    async def send(packet):
+        sent.append(packet[2])
+
+    ctrl.send_data = send
+    await ctrl.enqueue_command("bestin_fan_0", True)
+    await ctrl.enqueue_command("bestin_fan_0", None, set_percentage=3)
+    for opcode in (0x81, 0x83):
+        item = await ctrl.queue.get()
+        await ctrl.handle_packet_queue(item)
+        ctrl.validate_response(fan_frame(opcode), item)
+        await ctrl.handle_packet_queue(item)
+    check("fan power and speed sent once each", (sent, await ctrl.queue.size()), ([1, 3], 0))
+
+
+asyncio.run(fan_queue_ack())
 
 # Direct RS-485 thermostat commands
 
