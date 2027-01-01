@@ -825,6 +825,19 @@ class BestinController:
             # Nothing sent yet, so nothing to match (from laz-'s fork).
             return
         header_byte = command_packet[1]
+        if header_byte == 0x28 and command_packet[3] == 0x12:
+            # Heating control replies echo the sequence and the low room nibble.
+            # An 0x81 device-info report cannot confirm a control command.
+            if (
+                len(packet) >= 7
+                and packet[1] == header_byte
+                and packet[2] == len(packet)
+                and packet[3] == 0x92
+                and packet[4] == command_packet[4]
+                and (packet[5] & 0x0F) == (command_packet[5] & 0x0F)
+            ):
+                queue["acknowledgment"] = packet
+            return
         if header_byte == 0x61 and len(command_packet) == 10:
             # Fan frames use the same opcode and sequence offsets on every gateway.
             if len(packet) != 10 or packet[1] != header_byte or packet[3] != command_packet[3]:
@@ -1043,7 +1056,7 @@ class BestinController:
     async def handle_packet_queue(self, queue: dict):
         """Handle a packet from the queue"""
         # A reply can arrive between queue iterations. Complete it without resending.
-        if queue["device_type"] != "fan" or not queue["acknowledgment"]:
+        if not queue["acknowledgment"]:
             await self.send_packet_queue(queue)
         acknowledgment = queue["acknowledgment"]
         send_retry = queue["send_retry"]

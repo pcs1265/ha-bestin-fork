@@ -1124,6 +1124,62 @@ check("setpoint clamped to the controller range",
       (setattr(ctrl_d, "heating_info", {"min_temp": 10, "max_temp": 30}),
        ctrl_d._clamp_setpoint(35.2))[1], 30.0)
 
+# Captured room 3 setpoint command (20 °C) and its reply.
+heat_command = bytes.fromhex("02280e1273030014000000000058")
+heat_ack = bytes.fromhex("022810927303021400cf0025000080a4")
+check("heating ACK checksum", ctrl_d.verify_checksum(heat_ack), True)
+
+
+def altered_heat_ack(index, value):
+    packet = bytearray(heat_ack)
+    packet[index] = value
+    packet[-1] = ctrl_d.calculate_checksum(packet)
+    return packet
+
+
+for label, reply, expected in (
+    ("captured reply", heat_ack, True),
+    ("other room", altered_heat_ack(5, 2), False),
+    ("previous sequence", altered_heat_ack(4, 0x72), False),
+    ("device info", altered_heat_ack(3, 0x81), False),
+    ("status poll", altered_heat_ack(3, 0x91), False),
+    ("other device", altered_heat_ack(1, 0x31), False),
+    ("invalid length", altered_heat_ack(2, 15), False),
+    ("short frame", heat_ack[:3], False),
+    ("request echo", heat_command, False),
+):
+    item = {"command_packet": heat_command, "acknowledgment": None}
+    ctrl_d.validate_response(reply, item)
+    check(f"heating ACK: {label}", item["acknowledgment"] is not None, expected)
+
+
+async def heating_queue_ack():
+    ctrl = new_ctrl()
+    ctrl.timestamp = 0x72
+    ctrl.entry = types.SimpleNamespace(options={})
+    sent = []
+
+    async def send(packet):
+        sent.append(bytes(packet))
+
+    ctrl.send_data = send
+    await ctrl.enqueue_command("bestin_thermostat_3", None, set_temperature=20.0)
+    item = await ctrl.queue.get()
+    await ctrl.handle_packet_queue(item)
+    ctrl.validate_response(heat_ack, item)
+    check("future sequence cannot confirm first attempt", item["acknowledgment"], None)
+    await ctrl.handle_packet_queue(item)
+    ctrl.validate_response(altered_heat_ack(4, 0x72), item)
+    check("old ACK cannot confirm retry", item["acknowledgment"], None)
+    ctrl.validate_response(heat_ack, item)
+    await ctrl.handle_packet_queue(item)
+    check("ACK between iterations stops further heating sends",
+          (sent, await ctrl.queue.size()),
+          ([bytes.fromhex("02280e127203001400000000005f"), heat_command], 0))
+
+
+asyncio.run(heating_queue_ack())
+
 print()
 print("FAILURES:", failures if failures else "none")
 sys.exit(1 if failures else 0)
