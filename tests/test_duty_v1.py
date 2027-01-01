@@ -1,13 +1,4 @@
-"""Offline tests for the duty cycle on Smart Home 1.0 (center.py).
-
-1.0 rooms are "temper" devices read and set through the wallpad's web app.
-They now duty cycle like per-room 2.0 thermostats, while a 2.0 home without
-per-room thermostats keeps the old presets.
-
-Home Assistant is stubbed; center.py needs aiohttp. Run with:
-uv run --with aiohttp python tests/test_duty_v1.py
-"""
-
+"""Offline tests for direct heating on Smart Home 1.0 and 2.0."""
 import asyncio
 import importlib.util
 import logging
@@ -91,7 +82,6 @@ def _load(modname, filename):
     return mod
 
 
-duty_cycle = _load("bst.duty_cycle", "duty_cycle.py")
 center = _load("bst.center", "center.py")
 
 failures = []
@@ -109,16 +99,14 @@ def make(version, division=0):
     api.version = version
     api.thermostat_division = division
     api.thermostat_ignored = set()
-    api.room_sensors = {}
-    api._seeded_rooms = set()
     api.devices = {}
     api.hass = None
     api.sent = []
     api.reads = []
     api.states = {}
 
-    async def request_home_device(device_type, room_id, unit, value, pulse=False):
-        api.sent.append((device_type, room_id, unit, value, pulse))
+    async def request_home_device(device_type, room_id, unit, value):
+        api.sent.append((device_type, room_id, unit, value))
 
     async def fetch_device_status(device_type, device_number=1):
         api.reads.append((device_type, device_number))
@@ -132,67 +120,22 @@ def make(version, division=0):
     api.request_home_device = request_home_device
     api.fetch_device_status = fetch_device_status
     api.set_device = set_device
-    api.duty_cycle = duty_cycle.DutyCycleController(
-        send_command=api._send_duty_pulse,
-        on_state_change=api._duty_cycle_changed,
-        refresh=api._read_room_now,
-    )
     return api
 
 
 V1 = "Smart Home 1.0"
 api = make(V1)
-check("1.0 duty cycles", api.duty_capable, True)
-check("1.0 room settings on", api.room_settings(), (True, True))
-check("1.0 rooms are temper", api._room_type, "temper")
-
 api._parse_temper_status(1, "1", "on/22/21.0")
 st = api.states[("temper", "1")]
-check("1.0 temper offers the duty-cycle presets", "duty_cycle" in st["preset_modes"], True)
-check("no preset yet", st["preset_mode"], "none")
-
+check("1.0 has no presets", "preset_modes" in st or "preset_mode" in st, False)
 asyncio.run(api.enqueue_command("bestin_temper_1", None, preset_mode="duty_cycle"))
-check("preset picked on 1.0", api.duty_cycle.has_preset(1), True)
-check("picking duty_cycle sends nothing by itself", api.sent, [])
-
-asyncio.run(api._send_duty_pulse(1, "on/22.3"))
-check("pulse goes to the 1.0 web app, rounded to 0.5",
-      api.sent, [("temper", 1, "room1", "on/22.5", True)])
-api.sent.clear()
-
-asyncio.run(api._read_room_now(1))
-check("reading a room reads its temper", api.reads, [("temper", 1)])
-api.reads.clear()
-
-asyncio.run(api.read_duty_rooms())
-check("rooms on a preset are read on the 5-minute tick", api.reads, [("temper", 1)])
-
+check("legacy preset ignored", api.sent, [])
 asyncio.run(api.enqueue_command("bestin_temper_1", None, room="off/22"))
-check("off from HA pauses the preset", api.duty_cycle.rooms[1].paused, True)
-check("off from HA is sent as usual", api.sent, [("temper", 1, "room1", "off/22", False)])
-api.sent.clear()
-
-asyncio.run(api.enqueue_command("bestin_temper_1", None, preset_mode="none"))
-check("'none' turns on at its temperature through the web app",
-      api.sent[-1][:4], ("temper", 1, "room1", "on/22"))
-check("restore on 1.0", api.restore_duty_cycle_state(2, "eco", 20.0, True), True)
-
-# 2.0 without per-room thermostats keeps the old presets.
+check("direct off", api.sent, [("temper", 1, "room1", "off/22")])
 v2 = make("Smart Home 2.0")
-check("2.0 without division does not duty cycle", v2.duty_capable, False)
-check("2.0 without division has no room settings", v2.room_settings(), (False, False))
 v2._parse_thermostat_status(1, "1", "on/22/21.0")
-check("2.0 without division keeps the old presets",
-      "duty_cycle" in v2.states[("thermostat", "1")]["preset_modes"], False)
-check("2.0 without division: no restore", v2.restore_duty_cycle_state(1, "eco"), False)
-# a temper row on a 2.0 home does not duty cycle
-v2._parse_temper_status(1, "1", "on/22/21.0")
-check("a 2.0 temper row keeps the old presets",
-      "duty_cycle" in v2.states[("temper", "1")]["preset_modes"], False)
-
+check("2.0 no presets", "preset_modes" in v2.states[("thermostat", "1")], False)
 v2d = make("Smart Home 2.0", division=4)
-check("2.0 with division duty cycles", v2d.duty_capable, True)
-check("2.0 rooms are thermostat", v2d._room_type, "thermostat")
 
 print()
 if failures:

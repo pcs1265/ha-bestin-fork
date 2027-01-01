@@ -72,7 +72,7 @@ for _name in (
 pkg = types.ModuleType("bst")
 pkg.__path__ = [REPO]
 sys.modules["bst"] = pkg
-for _name in ("bst.const", "bst.duty_cycle"):
+for _name in ("bst.const",):
     _fake(_name)
 sys.modules["bst.const"].LOGGER = logging.getLogger("test")
 

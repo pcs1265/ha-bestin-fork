@@ -155,7 +155,6 @@ const = _load("const")
 _load("iparkapp_const")
 _load("errors")
 _load("until")
-_load("duty_cycle")
 controller = _load("controller")
 center = _load("center")
 iparkapp = _load("iparkapp")
@@ -371,7 +370,7 @@ check("HTTP error logs what the server said",
       [t for t in grab.text if t.startswith("Could not read the car entries")],
       ["Could not read the car entries: HTTP 500 from the complex server: i/o timeout reaching the wallpad"])
 api.features_list, api.register_elevator, api.site_categories = [], False, None
-api.lobby_doors, api.room_sensors, api.request_events = {}, {}, []
+api.lobby_doors, api.request_events = {}, []
 check("snapshot has the car state",
       {k: v for k, v in api.diagnostics_snapshot()["cars"].items() if k != "poll"},
       {"last_id": None, "queued": 0})

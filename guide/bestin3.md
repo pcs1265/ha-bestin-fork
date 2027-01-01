@@ -44,7 +44,7 @@
 | 기기 / Device | 할 수 있는 것 / What works |
 |---|---|
 | 조명, 디밍 조명 / Lights, dimming lights | 켜기, 끄기, 밝기, 색온도 / On, off, brightness, color temperature |
-| 난방 (방별) / Heating (per room) | 켜기, 끄기, 설정 온도. 방 온도 센서와 [듀티 사이클](./iparkapp.md#슬로우-듀티-사이클-제어--slow-duty-cycle-control)도 사용할 수 있어요. / On, off, setpoint. Room temperature sensors and the [duty cycle](./iparkapp.md#슬로우-듀티-사이클-제어--slow-duty-cycle-control) work too. |
+| 난방 (방별) / Heating (per room) | 켜기, 끄기, 설정 온도, 현재 온도 / On, off, setpoint and current temperature |
 | 대기전력 콘센트 / Standby power outlets | 켜기, 끄기, 사용 전력(W) / On, off, power in watts |
 | 환기 / Ventilation | 끄기, 약, 중, 강 / Off, low, mid, high |
 | 시스템 에어컨 / System air conditioner | 켜기, 끄기, 설정 온도(16~30도). 모드와 풍량은 표시만 해요. / On, off, setpoint (16-30 °C). Mode and fan speed are shown only. |

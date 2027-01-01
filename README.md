@@ -24,8 +24,8 @@ BESTIN / HDC IPARK 월패드를 Home Assistant에 연결해요. 스마트홈 1.0
 
 ## 개발 현황 / Development status
 
-원본 [`lunDreame/ha-bestin`](https://github.com/lunDreame/ha-bestin)의 개발이 v1.1.9 이후로 중단되어, 이 포크 [`dlxmax/ha-bestin-fork`](https://github.com/dlxmax/ha-bestin-fork)가 이어서 개발하고 있어요. 버그를 고칠 뿐만 아니라 새 기능도 계속 추가해요. 베스틴 3.0과 예전 iPark 앱 연결, 난방 듀티 사이클이 이 포크에서 추가한 기능이에요. 버전별 변경 내용은 [Releases](https://github.com/dlxmax/ha-bestin-fork/releases)에서 볼 수 있어요.  
-*Upstream [`lunDreame/ha-bestin`](https://github.com/lunDreame/ha-bestin) development stopped after v1.1.9. This fork [`dlxmax/ha-bestin-fork`](https://github.com/dlxmax/ha-bestin-fork) carries on development, adding new features as well as fixing bugs. BESTIN 3.0, the old iPark app connection and the heating duty cycle were all added here. See [Releases](https://github.com/dlxmax/ha-bestin-fork/releases) for what changed in each version.*
+원본 [`lunDreame/ha-bestin`](https://github.com/lunDreame/ha-bestin)의 개발이 v1.1.9 이후로 중단되어, 이 포크 [`dlxmax/ha-bestin-fork`](https://github.com/dlxmax/ha-bestin-fork)가 이어서 개발하고 있어요. 버그를 고칠 뿐만 아니라 새 기능도 계속 추가해요. 베스틴 3.0과 예전 iPark 앱 연결이 이 포크에서 추가한 기능이에요. 버전별 변경 내용은 [Releases](https://github.com/dlxmax/ha-bestin-fork/releases)에서 볼 수 있어요.  
+*Upstream [`lunDreame/ha-bestin`](https://github.com/lunDreame/ha-bestin) development stopped after v1.1.9. This fork [`dlxmax/ha-bestin-fork`](https://github.com/dlxmax/ha-bestin-fork) carries on development, adding new features as well as fixing bugs. BESTIN 3.0 and the old iPark app connection were all added here. See [Releases](https://github.com/dlxmax/ha-bestin-fork/releases) for what changed in each version.*
 
 - **스마트홈 2.0**: 이 통합을 관리하는 개발자의 집에서 사용하고 있어서, 새 기능이 가장 먼저 추가돼요.  
   ***Smart Home 2.0**: used in the maintainer's own home, so new features land here first.*
@@ -112,8 +112,8 @@ BESTIN / HDC IPARK 월패드를 Home Assistant에 연결해요. 스마트홈 1.0
 |---|---|
 | 조명 / Lights | 켜기, 끄기, 디밍, 색온도 / On, off, dimming, color temperature |
 | 콘센트 / Outlets | 켜기, 끄기, 실시간 사용량, 대기전력 자동 차단 / On, off, live usage, standby auto-cutoff |
-| 난방 / Heating | 방별 온도조절기. 설정 온도는 0.5°C 단위이고, 예전 iPark 앱은 1°C 단위, 스마트홈 2.0은 단지가 허용하는 단위예요. 듀티 사이클을 쓰는 방은 모두 0.5°C 단위예요. / A thermostat per room. Setpoints move in 0.5 °C steps, 1 °C on the old iPark app, or whatever step the complex accepts on Smart Home 2.0. Duty-cycled rooms always use 0.5 °C steps. |
-| 환기 / Ventilation | 풍량 조절, 자연 환기(RS-485) / Fan speeds, natural ventilation (RS-485) |
+| 난방 / Heating | 방별 온도조절기. 설정 온도는 0.5°C 단위이고, 예전 iPark 앱은 1°C 단위, 스마트홈 2.0은 단지가 허용하는 단위예요. / A thermostat per room. Setpoints move in 0.5 °C steps, 1 °C on the old iPark app, or whatever step the complex accepts on Smart Home 2.0. |
+| 환기 / Ventilation | 전원 및 풍량 조절 / Power and fan speed |
 | 가스 밸브 / Gas valve | 닫기 전용 / Close only |
 | 도어락 / Door lock | 스마트홈 2.0은 잠그기만 할 수 있고, 1.0과 예전 iPark 앱은 상태만 보여 줘요. RS-485는 스위치예요. 베스틴 3.0은 지원하지 않아요. / Lock only on Smart Home 2.0, status only on 1.0 and the old iPark app, a switch on RS-485. Not on BESTIN 3.0. |
 | 외출 모드 / Away mode | 스마트홈 2.0은 외출 설정만 할 수 있고, 해제는 월패드에서 해요. 베스틴 3.0과 예전 iPark 앱은 상태만 보여 줘요. / Smart Home 2.0 can arm away; disarm at the wallpad. Status only on BESTIN 3.0 and the old iPark app. |
@@ -125,24 +125,12 @@ BESTIN / HDC IPARK 월패드를 Home Assistant에 연결해요. 스마트홈 1.0
 
 ### 난방 제어 / Heating control
 
-모든 연결 방식에서 사용할 수 있어요(스마트홈 2.0은 방별 온도조절기만 해당돼요). 설정은 **BESTIN Heating** 기기 페이지에 있고, 자세한 설명은 [듀티 사이클 가이드](./guide/iparkapp.md#슬로우-듀티-사이클-제어--slow-duty-cycle-control)에 있어요.  
-*Works on every connection method (on Smart Home 2.0, per-room thermostats only). The settings are on the **BESTIN Heating** device page; the [duty cycle guide](./guide/iparkapp.md#슬로우-듀티-사이클-제어--slow-duty-cycle-control) explains them.*
-
-- **듀티 사이클**: 밸브를 짧게 열고 쉬기를 반복해서 방을 목표 온도로 맞춰요. 월패드 제어, 외출, 동파 방지 프리셋도 있어요.  
-  ***Duty cycle**: opens the valve in short pulses with rests in between to reach the target. There are also Wall unit, Away and Frost presets.*
-- **방별 온도계**: 월패드 대신 HA 온도 센서를 방마다 선택할 수 있어요.  
-  ***Room thermometers**: pick an HA temperature sensor per room to use instead of the wallpad's.*
-- **야간 절약**: 정해 둔 시간대에 펄스 횟수를 줄여요.  
-  ***Night setback**: fewer pulses during the hours you set.*
-- **부스트**: 정해 둔 시간 동안 방을 가장 빠르게 데워요.  
-  ***Boost**: heats a room as fast as it can for a set time.*
-- **바닥 유지**: 방이 따뜻해도 가끔 펄스를 보내서 바닥이 식지 않게 해요. 기본은 꺼져 있어요.  
-  ***Slab upkeep**: an occasional pulse even while the room is warm, so the floor doesn't go cold. Off by default.*
+각 방의 난방을 켜거나 끄고 목표 온도를 설정할 수 있어요. 현재 온도는 월패드가 보고한 값으로 표시해요.  
+*Set the temperature or turn heating on and off in each room. The current temperature comes from the wall thermostat.*
 
 ### 자동화 Blueprint / Automation blueprints
 
-[휴가 일정, 외출 자동 감지](./guide/iparkapp.md#자동화--automations-blueprints)와 [차량 귀가 조명](./guide/center.md#차량-입출차--car-entries) Blueprint가 있어요.  
-*There are blueprints for [a vacation window, away when the home is empty](./guide/iparkapp.md#자동화--automations-blueprints) and [lights on when the car comes home](./guide/center.md#차량-입출차--car-entries).*
+[차량 귀가 조명 / Lights on when the car comes home](./guide/center.md#차량-입출차--car-entries)
 
 ### 스마트홈 2.0의 요청 수 / Requests on Smart Home 2.0
 

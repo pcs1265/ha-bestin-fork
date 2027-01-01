@@ -80,7 +80,7 @@ sys.modules["homeassistant.core"].callback = lambda func: func
 pkg = types.ModuleType("bst")
 pkg.__path__ = [REPO]
 sys.modules["bst"] = pkg
-for _name in ("bst.const", "bst.duty_cycle", "bst.hub"):
+for _name in ("bst.const", "bst.hub"):
     _fake(_name)
 sys.modules["bst.const"].LOGGER = logging.getLogger("test")
 sys.modules["bst.const"].DOMAIN = "bestin"

@@ -721,10 +721,7 @@ async def async_remove_config_entry_device(
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """옵션이 바뀌면 다시 불러와요 / Reload when the options change.
 
-    토큰 갱신은 entry.data 만 바꾸고, 그때 다시 불러오면 듀티 사이클과
-    읽기 상태가 모두 처음부터 시작해요.
-    A token refresh changes entry.data only; reloading then would restart
-    every duty cycle and reset the read state.
+    A token refresh changes entry.data only. Keep the current polling state.
     """
     hub = hass.data.get(DOMAIN, {}).get(entry.entry_id)
     if hub is not None and getattr(hub, "loaded_options", None) == dict(entry.options):

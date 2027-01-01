@@ -5,10 +5,9 @@
    the pause renews the token first; a good reply resets the wait.
 2. Frequent reads: picked devices get their own short schedule and leave the
    regular update; picked thermostats use that interval, the rest 30 min.
-3. The check read after a duty-cycle off counts as the room's regular read.
+3. An immediate room read counts as the room's regular read.
 4. Calls are counted for diagnostics, and the options form gets an estimate.
-5. A duty-cycle pulse that fails raises, so the controller backs off.
-6. "Refresh now" reads every wanted device once, at most every 5 min, and
+5. "Refresh now" reads every wanted device once, at most every 5 min, and
    sends nothing while paused after a refusal.
 
 Uses real aiohttp against a local test server, Home Assistant stubbed.
@@ -161,7 +160,6 @@ def _load(modname, filename):
     return mod
 
 
-duty_cycle = _load("bst.duty_cycle", "duty_cycle.py")
 center = _load("bst.center", "center.py")
 
 failures = []
@@ -326,16 +324,6 @@ async def main():
     api._car_entity_disabled = disabled
     check("diagnostics carry the counts", "calls" in api.diagnostics_snapshot(), True)
 
-    # --- 5. a failed pulse raises -------------------------------------------
-    server["put_result"] = "fail"
-    try:
-        await api.request_feature_command("thermostat", 1, "room1", "on/25", pulse=True)
-        raised = False
-    except Exception:
-        raised = True
-    check("a pulse the server fails raises", raised, True)
-    server["put_result"] = "ok"
-
     # --- 1. a refusal pauses everything --------------------------------------
     refreshed = []
 
@@ -362,17 +350,6 @@ async def main():
     await api.read_energy_on_the_hour()
     await api._read_room_now(1)
     check("  ...nothing is read meanwhile", seen, [])
-    try:
-        await api.request_feature_command("thermostat", 1, "room1", "on/25", pulse=True)
-        opened = True
-    except Exception:
-        opened = False
-    check("  ...a pulse can't open a valve", (opened, seen), (False, []))
-    server["status"] = 200
-    await api.request_feature_command("thermostat", 1, "room1", "off/25", pulse=True)
-    check("  ...but the off that closes one goes out", puts[-1], {"unit": "room1", "state": "off/25"})
-    check("  ...the controller sees the link as down", api.duty_cycle._link_up(), False)
-
     clock.t += 301
     server["status"] = 401
     _, end = scheduled[-1]
@@ -408,15 +385,6 @@ async def main():
     check("a room that is off is read every 2 h", api._room_quiet("thermostat/1/room2"), True)
     api.frequent_reads.discard("thermostat/1/room2")
     check("  ...so its interval is 2 h", api._thermostat_interval("thermostat/1/room2"), 7200)
-    api.duty_cycle.set_preset(1, "duty_cycle")
-    check("a duty room without a room sensor keeps 30 min",
-          api._room_quiet("thermostat/1/room1"), False)
-    api.room_sensors[1] = "sensor.room1"
-    check("a duty room on a room sensor is read every 2 h",
-          api._room_quiet("thermostat/1/room1"), True)
-    del api.room_sensors[1]
-    api.duty_cycle.get_room(1).paused = True
-    check("a paused duty room is read every 2 h", api._room_quiet("thermostat/1/room1"), True)
     check("the 63 row or a whole read is never quiet", api._room_quiet("gas/1"), False)
 
     # --- 7. disabled entities are not read ----------------------------------
@@ -447,7 +415,7 @@ async def main():
                    ent("bestin_livinglight_1_2" + suffix, False)]
     check("one light still on: read", api._read_wanted("livinglight", 1, None), True)
     registry[:] = [ent("bestin_thermostat_1" + suffix, True),
-                   ent("bestin_thermostat_1" + suffix + "_duty", False),
+                   ent("bestin_thermostat_1" + suffix + "_thermometer", False),
                    ent("bestin_thermostat_10" + suffix, False)]
     check("a room with its climate disabled: not read (add-ons and room 10 don't count)",
           api._read_wanted("thermostat", 1, "room1"), False)

@@ -131,6 +131,7 @@ sys.modules["bst"] = pkg
 for _name in ("bst.controller", "bst.until", "bst.hub", "bst.iparkapp",
               "bst.report", "bst.iparkapp_const", "bst.diagnostics"):
     _fake(_name)
+sys.modules["bst.report"].build_issue_url = lambda *a, **kw: ("https://example.invalid/", "")
 # center.py 가 쓰는 읽기 간격 / Read timings center.py uses.
 for _key, _val in (("THERMOSTAT_POLL_SECONDS", 300), ("THERMOSTAT_IDLE_POLL_SECONDS", 1800),
                    ("ENERGY_POLL_MINUTE", 10), ("DEFAULT_V2_SCAN_INTERVAL", 60),

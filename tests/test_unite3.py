@@ -172,7 +172,6 @@ def _load(modname, filename):
     return mod
 
 
-duty_cycle = _load("bst.duty_cycle", "duty_cycle.py")
 center = _load("bst.center", "center.py")
 mqtt_ws = _load("bst.mqtt_ws", "mqtt_ws.py")
 unite3 = _load("bst.unite3", "unite3.py")
@@ -588,8 +587,6 @@ async def main():
     check("thermostat rooms made", sorted(k for k in api.devices if "thermostat" in k),
           ["bestin_thermostat_1", "bestin_thermostat_2"])
     check("thermostat step from option", api.thermostat_step, 1.0)
-    check("3.0 rooms duty cycle (division set)", api.duty_capable, True)
-    check("3.0 duty room type", api._room_type, "thermostat")
     check("UNI2003 body site/identifier", (bodies("UNI2003")[0]["site"],
                                             bodies("UNI2003")[0]["identifier"]), ("S1", "101/202"))
     check("UNI2003 header carries the token", headers("UNI2003")[0]["access_token"], "T2")
@@ -934,7 +931,6 @@ async def main():
           (getattr(t3["hvac_mode"], "value", t3["hvac_mode"]), t3["set_temperature"], t3["current_temperature"]),
           ("off", 26.0, 27.9))
     check("real: half-degree step from option 0.5", real.thermostat_step, 0.5)
-    check("real: rooms duty cycle", real.duty_capable, True)
     check("real: 6 ACs", len(kinds("sysaircon")), 6)
     check("real: ACs keep the app's numbering", [
         (rstate(f"bestin_sysaircon_{i}")["mode"], rstate(f"bestin_sysaircon_{i}")["current"])

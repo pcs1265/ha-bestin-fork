@@ -650,7 +650,7 @@ report_src = open(f"{REPO}/report.py", encoding="utf-8").read()
 for key in ("v2_account_id", "v2_account_password", "v2_account_url"):
     check(f"diagnostics redact {key}", f'"{key}"' in report_src, True)
 
-# --- options: pulse order lives on the heating device page, not the form ----
+# --- options: legacy pulse controls are absent ----
 import types as _types
 _cf = config_flow
 for label, data in (
@@ -670,19 +670,16 @@ for label, data in (
     check(f"options: {label} scan interval unit", units,
           {"RS-485": [], "iPark app": ["s"]}.get(label, ["min"]))
 
-# 설정 화면을 저장해도 기기 페이지에서 저장한 값은 남아요 / Saving the
-# settings screen keeps the values saved from the device page.
-# 진짜 목록으로 / With the real list.
-_cf.ROOM_SETTING_PREFIXES = _load("bst.real_iparkapp_const", "iparkapp_const.py").ROOM_SETTING_PREFIXES
+# Legacy settings drop out when options are saved.
 handler = _cf.OptionsFlowHandler.__new__(_cf.OptionsFlowHandler)
 handler.entry = _types.SimpleNamespace(data={_cf.CONF_SESSION: {}}, options={
     "duty_pulse_order": "5,3,4,2,1", "valve_open_minutes_1": 3.5,
     "room_temp_sensor_1": "sensor.x", "scan_interval": 60,
 })
 saved = asyncio.run(handler.async_step_settings({"scan_interval": 30.0}))["data"]
-check("settings save keeps pulse order", saved.get("duty_pulse_order"), "5,3,4,2,1")
-check("settings save keeps room settings",
-      (saved.get("valve_open_minutes_1"), saved.get("room_temp_sensor_1")), (3.5, "sensor.x"))
+check("settings save drops obsolete pulse order", "duty_pulse_order" in saved, False)
+check("settings save drops valve and thermometer options",
+      (saved.get("valve_open_minutes_1"), saved.get("room_temp_sensor_1")), (None, None))
 check("settings save takes the form value, whole", repr(saved["scan_interval"]), "30")
 
 print("\nall passed" if not failures else f"\nFAILURES: {failures}")

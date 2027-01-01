@@ -125,14 +125,8 @@ HDC는 예전 단지 서버를 하나씩 2.0으로 옮기고 있어요. 예전 �
 |---|---|
 | 켜짐 / On | 30분마다 / every 30 min |
 | 꺼짐 / Off | 2시간마다 / every 2 hours |
-| 듀티 사이클, 펄스를 보내는 중 / Duty cycle, sending pulses | 펄스가 끝나고 1분쯤 뒤 / about 1 min after each pulse |
-| 듀티 사이클, 펄스 없음(목표 온도 도달) / Duty cycle, no pulses (at target) | 2시간마다, 방 센서가 없으면 30분마다 / every 2 hours, or 30 min without a room sensor |
 
-방마다 사용할 온도계는 **설정 > 기기 및 서비스 > BESTIN > BESTIN Heating** 기기 페이지에서 선택해요. 2.0 서버는 월패드 온도를 정수로만 보내고 실제보다 높을 때가 많아서, HA 온도 센서를 권장해요. 센서 값은 단지 서버를 거치지 않고 바로 반영돼요.  
-*Pick each room's thermometer on the **Settings > Devices & services > BESTIN > BESTIN Heating** device page. The 2.0 server sends the wallpad's temperature only in whole degrees and it often reads high, so we recommend an HA temperature sensor. Its readings apply at once, without going through the complex server.*
 
-프리셋은 월패드 제어, 듀티 사이클, 외출, 동파 방지 네 가지예요. 듀티 사이클은 밸브를 짧게 열고 쉬기를 반복해 목표 온도를 맞춰요. 프리셋, 월패드 조작, 밸브 열림 시간, 야간 절약은 [듀티 사이클 가이드](iparkapp.md#슬로우-듀티-사이클-제어--slow-duty-cycle-control)에 정리되어 있어요. 스마트홈 1.0도 똑같이 작동하고, 프리셋을 사용하는 방은 30분이 아니라 5분마다 읽어요.  
-*There are four presets: Wall unit, Duty cycle, Away and Frost. Duty cycle opens the valve in short pulses with rests in between to reach the target. The [duty cycle guide](iparkapp.md#슬로우-듀티-사이클-제어--slow-duty-cycle-control) covers the presets, using the wallpad, valve open time and night setback. Smart Home 1.0 works the same way, and reads rooms on a preset every 5 minutes instead of every 30.*
 
 ### 에너지 / Energy
 

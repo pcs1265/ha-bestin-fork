@@ -136,7 +136,6 @@ def _load(modname, filename):
     return mod
 
 
-duty_cycle = _load("bst.duty_cycle", "duty_cycle.py")
 center = _load("bst.center", "center.py")
 
 failures = []

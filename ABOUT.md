@@ -14,13 +14,13 @@
 
 ## 개발 현황 / Development status
 
-원본 [`lunDreame/ha-bestin`](https://github.com/lunDreame/ha-bestin)의 개발이 v1.1.9 이후로 중단되어, 이 포크가 이어서 개발하고 있어요. 버그를 고칠 뿐만 아니라 새 기능도 계속 추가해요. 베스틴 3.0과 예전 iPark 앱 연결, 난방 듀티 사이클이 이 포크에서 추가한 기능이에요. 버전별 변경 내용은 [Releases](https://github.com/dlxmax/ha-bestin-fork/releases)에서 볼 수 있어요.  
-*Upstream [`lunDreame/ha-bestin`](https://github.com/lunDreame/ha-bestin) development stopped after v1.1.9. This fork carries on development, adding new features as well as fixing bugs. BESTIN 3.0, the old iPark app connection and the heating duty cycle were all added here. See [Releases](https://github.com/dlxmax/ha-bestin-fork/releases) for what changed in each version.*
+원본 [`lunDreame/ha-bestin`](https://github.com/lunDreame/ha-bestin)의 개발이 v1.1.9 이후로 중단되어, 이 포크가 이어서 개발하고 있어요. 버그를 고칠 뿐만 아니라 새 기능도 계속 추가해요. 베스틴 3.0과 예전 iPark 앱 연결이 이 포크에서 추가한 기능이에요. 버전별 변경 내용은 [Releases](https://github.com/dlxmax/ha-bestin-fork/releases)에서 볼 수 있어요.  
+*Upstream [`lunDreame/ha-bestin`](https://github.com/lunDreame/ha-bestin) development stopped after v1.1.9. This fork carries on development, adding new features as well as fixing bugs. BESTIN 3.0 and the old iPark app connection were all added here. See [Releases](https://github.com/dlxmax/ha-bestin-fork/releases) for what changed in each version.*
 
 ## 지원 기기 / Supported devices
 
-거실 조명, 각실 조명, 콘센트(대기전력 자동차단 포함), 난방(방마다, 프리셋 포함. 로컬 RS-485는 난방 중 / 대기 상태도 표시), 가스밸브(닫기 전용), 환기(속도 포함), 외출 모드, 도어락(RS-485는 스위치, 클라우드 1.0은 상태 센서, 2.0은 잠그기만 되는 잠금 엔티티), 에너지 사용량(전기 / 수도 / 가스 / 온수 / 난방, 평균값 포함), 엘리베이터 호출과 공동현관 열기(단지에서 지원할 때). 베스틴 3.0에서는 시스템 에어컨, 전동커튼, 전동루버, 각방 환기도 지원하고, 도어락은 지원하지 않아요.  
-*Living-room lights, per-room lights, outlets (with standby cutoff), per-room heating with presets (local RS-485 also shows heating or idle), gas valve (close-only), ventilation (with speeds), away mode, door lock (a switch on RS-485, a status sensor on cloud 1.0, a lock-only lock entity on 2.0), energy use (electricity / water / gas / hot water / heating, with averages), elevator call and lobby door opening (where the complex supports them). BESTIN 3.0 adds system air conditioners, curtains, the louver and multi-room ventilation, and has no door lock.*
+거실 조명, 각실 조명, 콘센트(대기전력 자동차단 포함), 난방(방별 제어. 로컬 RS-485는 난방 중 / 대기 상태도 표시), 가스밸브(닫기 전용), 환기(속도 포함), 외출 모드, 도어락(RS-485는 스위치, 클라우드 1.0은 상태 센서, 2.0은 잠그기만 되는 잠금 엔티티), 에너지 사용량(전기 / 수도 / 가스 / 온수 / 난방, 평균값 포함), 엘리베이터 호출과 공동현관 열기(단지에서 지원할 때). 베스틴 3.0에서는 시스템 에어컨, 전동커튼, 전동루버, 각방 환기도 지원하고, 도어락은 지원하지 않아요.  
+*Living-room lights, per-room lights, outlets (with standby cutoff), per-room heating (local RS-485 also shows heating or idle), gas valve (close-only), ventilation (with speeds), away mode, door lock (a switch on RS-485, a status sensor on cloud 1.0, a lock-only lock entity on 2.0), energy use (electricity / water / gas / hot water / heating, with averages), elevator call and lobby door opening (where the complex supports them). BESTIN 3.0 adds system air conditioners, curtains, the louver and multi-room ventilation, and has no door lock.*
 
 ## 다국어 지원 / Localisation
 

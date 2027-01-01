@@ -44,14 +44,11 @@ from homeassistant.components.fan import ATTR_PRESET_MODE
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     ATTR_STATE,
-    ATTR_UNIT_OF_MEASUREMENT,
     CONF_SCAN_INTERVAL,
     WIND_SPEED,
-    UnitOfTemperature,
 )
-from homeassistant.core import CoreState, Event, HomeAssistant, State, callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import (
-    async_track_state_change_event,
     async_track_time_change,
     async_track_time_interval,
 )
@@ -98,23 +95,7 @@ from .iparkapp_const import (
     DeviceClass,
     make_unit_id,
     normalize_status,
-    room_temp_sensor_key,
-    CONF_DUTY_MIN_REST,
-    CONF_DUTY_PULSE_ORDER,
-    night_setback_from_options,
-    slab_upkeep_from_options,
-    room_night_pulses,
-    CONF_BOOST_MINUTES,
-    room_valve_open_minutes,
 )
-from .room_sensor import room_sensor_reading
-from .duty_cycle import (
-    PRESET_MODES_DUTY,
-    PRESET_NONE,
-    DutyCycleController,
-)
-
-
 def _format_device_name(
     device_type: str, device_room: str, sub_id: str | None
 ) -> str:
@@ -230,19 +211,6 @@ def _self_closing_re(tag: str) -> re.Pattern[str]:
     return re.compile(rf"<{re.escape(tag)}\b([^>]*?)/?>")
 
 
-
-def room_sensor_celsius(state: State | None) -> float | None:
-    """센서 상태를 °C 숫자로: A sensor state as °C, or None if unusable."""
-    if state is None:
-        return None
-    try:
-        value = float(state.state)
-    except (TypeError, ValueError):
-        return None  # unavailable / unknown / non-numeric
-    if state.attributes.get(ATTR_UNIT_OF_MEASUREMENT) == UnitOfTemperature.FAHRENHEIT:
-        value = (value - 32) * 5 / 9
-    return round(value, 2)
-
 def _describe(ex: BaseException) -> str:
     """오류 종류와 내용 / Error type and message.
 
@@ -327,39 +295,6 @@ class BestinIparkAppAPI:
         self.devices: dict[str, DeviceProfile] = {}
         self.tasks: list[Any] = []
 
-        # 듀티 사이클 컨트롤러 — Always present. Per-room slow duty cycling
-        # is engaged when the user picks a non-'none' preset_mode on a
-        # thermostat entity. Cycle periods are minutes-scale (time-
-        # proportional control), not high-frequency PWM.
-        self.duty_cycle: DutyCycleController = DutyCycleController(
-            send_command=self.send_temper_raw_command,
-            on_state_change=self._duty_cycle_changed,
-            pulse_order=entry.options.get(CONF_DUTY_PULSE_ORDER),
-            room_pulse_min=room_valve_open_minutes(entry.options),
-            night_setback=night_setback_from_options(entry.options),
-            slab_upkeep=slab_upkeep_from_options(entry.options),
-            room_night_pulses=room_night_pulses(entry.options),
-            boost_minutes=entry.options.get(CONF_BOOST_MINUTES),
-            min_rest_minutes=entry.options.get(CONF_DUTY_MIN_REST),
-            refresh=self._read_room_now,
-        )
-        # 방마다 고른 온도계 (방 번호 → entity_id). 온도조절기 기기 페이지의
-        # 선택 엔티티가 옵션에 저장해요. 웹앱 경로에서는 월패드 온도가 정수로
-        # 내림되어 오고 (월패드 자체는 0.5 단위, RS-485 경로는 해당 없음)
-        # 실제보다 높게 읽히는 경우가 많아, 고른 방은 이 센서 값으로 듀티
-        # 사이클을 제어하고 화면에도 표시합니다.
-        # Each room's thermometer (room number -> entity_id), saved in the
-        # options by the select entity on the thermostat device page. Over this web app path the wallpad reading
-        # arrives rounded down to whole degrees (the wall unit shows halves;
-        # RS-485 is not affected), and the wall unit often reads high, so
-        # mapped rooms are duty-cycled on, and display, the sensor's value.
-        self.room_sensors: dict[int, str] = {
-            room: entity_id
-            for room in ROOM_PROBE_RANGE
-            if (entity_id := entry.options.get(room_temp_sensor_key(room)))
-        }
-        # 방마다 센서 구독 해제 함수 / Each room's sensor unsubscribe.
-        self._room_sensor_unsub: dict[int, Any] = {}
         # 세션 갱신 주기 판단용 내부 상태입니다. v1.4.12 부터는 엔티티 속성
         # 으로 노출하지 않습니다 — 30초마다 값이 바뀌는 탓에 모든 엔티티가
         # 폴링마다 recorder 행을 하나씩 남겼습니다 (device.py 참고).
@@ -457,8 +392,6 @@ class BestinIparkAppAPI:
                 self.hass, self._scheduled_refresh, refresh_interval
             ),
         ]
-        self._track_room_sensors()
-        self.duty_cycle.start(self.hass)
         # 재시도 끝에 살아난 경우 남아 있던 장애 알림을 지웁니다.
         # Clear any outage notification left over from earlier retries.
         async_clear_unavailable(self.hass, self.entry)
@@ -470,128 +403,14 @@ class BestinIparkAppAPI:
 
     async def stop(self) -> None:
         """모든 작업 중지 — Cancel scheduled tasks and close the HTTP session."""
-        for cancel in [*self.tasks, *self._room_sensor_unsub.values()]:
+        for cancel in self.tasks:
             try:
                 cancel()
             except Exception:  # pragma: no cover — defensive
                 pass
         self.tasks = []
-        self._room_sensor_unsub = {}
-        await self.duty_cycle.stop()
         if not self.session.closed:
             await self.session.close()
-
-    # ------------------------------------------------------------------
-    # 객실 온도 센서: Room temperature sensors (v1.4.16)
-    # ------------------------------------------------------------------
-
-    def _track_room_sensors(self) -> None:
-        """매핑된 센서 구독: Follow the mapped room sensors.
-
-        센서 값은 바뀔 때마다 바로 반영되므로 단지 서버 폴링을 더 하지 않습니다.
-        Sensor changes apply as they happen, without any extra requests to
-        the complex server.
-        """
-        for room in list(self.room_sensors):
-            self._follow_room_sensor(room)
-        if self.room_sensors:
-            LOGGER.info(
-                "객실 온도 센서 사용: using room sensors for %s",
-                ", ".join(f"room {r}: {e}" for r, e in sorted(self.room_sensors.items())),
-            )
-
-    def _follow_room_sensor(self, room: int) -> None:
-        """한 방의 센서를 (다시) 구독 / (Re)subscribe one room's sensor."""
-        if (unsub := self._room_sensor_unsub.pop(room, None)) is not None:
-            unsub()
-        entity_id = self.room_sensors.get(room)
-        if entity_id is None:
-            return
-        self._apply_room_sensor(room, self.hass.states.get(entity_id))
-        self._room_sensor_unsub[room] = async_track_state_change_event(
-            self.hass, [entity_id], self._room_sensor_changed
-        )
-
-    def room_settings(self) -> tuple[bool, bool]:
-        """기기 페이지에 둘 방별 설정 / Per-room settings for the device page:
-        (thermometer, valve open time). Every room here has both."""
-        return True, True
-
-    def set_room_sensor(self, room: int, entity_id: str | None) -> None:
-        """기기 페이지에서 방 온도계를 바꿈 / The device page picked a room's
-        thermometer (None = the wallpad). Applies at once, no reload."""
-        if self.room_sensors.get(room) == entity_id:
-            return
-        device = self.devices.get(f"{BRAND_PREFIX}_temper_{room}")
-        if entity_id:
-            self.room_sensors[room] = entity_id
-            if device is not None and isinstance(device.info.state, dict):
-                # 월패드 값을 남겨 둬야 다시 월패드로 돌아갈 수 있어요.
-                # Keep the wallpad's reading, so going back to it works.
-                state = dict(device.info.state)
-                state.setdefault("wallpad_temperature", state.get(ATTR_CURRENT_TEMPERATURE))
-                state["temperature_sensor"] = entity_id
-                device.info.state = state
-            # 다른 센서라 배운 차이는 버려요 / A different sensor: drop
-            # what was learned about the old one.
-            self.duty_cycle.clear_sensor(room)
-            self._follow_room_sensor(room)
-            return
-        self.room_sensors.pop(room, None)
-        self._follow_room_sensor(room)
-        self.duty_cycle.clear_sensor(room)
-        if device is None or not isinstance(device.info.state, dict):
-            return
-        state = dict(device.info.state)
-        state.pop("temperature_sensor", None)
-        wallpad = state.pop("wallpad_temperature", None)
-        if wallpad is not None:
-            state[ATTR_CURRENT_TEMPERATURE] = wallpad
-        device.info.state = state
-        device.update_callbacks()
-
-    @callback
-    def _room_sensor_changed(self, event: Event) -> None:
-        entity_id = event.data["entity_id"]
-        for room, mapped in self.room_sensors.items():
-            if mapped == entity_id:
-                self._apply_room_sensor(room, event.data.get("new_state"))
-
-    def _apply_room_sensor(self, room: int, state: State | None) -> None:
-        self.duty_cycle.set_sensor_temp(room, *room_sensor_reading(state))
-        device = self.devices.get(f"{BRAND_PREFIX}_temper_{room}")
-        if device is None or not isinstance(device.info.state, dict):
-            return  # 첫 폴링 전: before the first poll; it applies the value.
-        shown = self._room_temperature(
-            self.duty_cycle.room_temp(room),
-            device.info.state.get("wallpad_temperature"),
-            device.info.state.get(ATTR_CURRENT_TEMPERATURE),
-        )
-        self._optimistic_temper_state(room, **{ATTR_CURRENT_TEMPERATURE: shown})
-
-    def _room_temperature(
-        self, sensor_temp: float | None, wallpad: float | None, previous: float | None
-    ) -> float | None:
-        """방 온도로 보여 줄 값 / The temperature to show for a mapped room.
-
-        센서 값이 있으면 센서 값이에요. HA 가 시작하거나 멈추는 중에는 센서가
-        아직 없거나 사라지는 중이라, 월패드 값으로 바꾸지 않고 이전 값을 둬요.
-        그렇지 않으면 다시 시작할 때마다 그래프에 월패드 값이 한 번 튀어요.
-        HA 가 실행 중인데 센서가 죽어 있으면 월패드 값을 써요.
-
-        The sensor when it has a value. While HA starts or stops, the sensor
-        is not loaded yet or is going away, so keep the previous value instead
-        of switching to the wallpad: otherwise every restart puts a one-off
-        wallpad spike in the history graph. With HA running and the sensor
-        dead, fall back to the wallpad.
-        """
-        if sensor_temp is not None:
-            return sensor_temp
-        # is_running 은 시작 중에도 참이라 상태를 직접 봐요.
-        # is_running is also true while starting, so check the state itself.
-        if self.hass.state is not CoreState.running:
-            return previous
-        return wallpad
 
     @callback
     async def _scheduled_poll(self, now: datetime) -> None:
@@ -959,10 +778,7 @@ class BestinIparkAppAPI:
             before_add = device.info.state
             self.add_device_callback(signal, device)
             if device.info.state is not before_add:
-                # 엔티티를 추가하면서 상태가 바뀌었어요 (재시작 전 프리셋 복원).
-                # 그쪽이 더 새로우니 덮어쓰지 않아요.
-                # Adding the entity changed the state (it restored the preset
-                # from before the restart). That is newer, so keep it.
+                # Keep the newer state published during entity registration.
                 return
 
         if device.info.state != status:
@@ -1000,77 +816,11 @@ class BestinIparkAppAPI:
             device.info.state = new_state
         device.update_callbacks()
 
-    async def _read_room_now(self, room: int) -> None:
-        """명령 전후에 그 방을 읽어요 / Read a room before and after each
-        command (the controller follows a change just made at the wall and
-        confirms the command took)."""
-        await self._fetch_class(DEVICE_CLASSES["temper"], room=room)
-
-    def _duty_cycle_changed(self, room: int, st: Any) -> None:
-        """제어기 상태가 바뀌면 바로 보여 줘요 / Show controller changes now.
-
-        펄스를 켜고 끌 때, 프리셋이나 온도를 바꿀 때 불려요. 다음 폴링까지
-        (끈 방은 30 분) 기다리지 않고 단계와 프리셋을 엔티티에 넣어요.
-        Called when a pulse opens or closes and when the preset or setpoint
-        changes, so the entity shows the phase and preset without waiting
-        for the next poll (30 min for a room that is off).
-        """
-        device = self.devices.get(f"{BRAND_PREFIX}_temper_{room}")
-        if device is None or not isinstance(device.info.state, dict):
-            return  # 첫 폴링 전이에요 / before the first poll
-        state = {
-            k: v for k, v in device.info.state.items()
-            if not k.startswith("duty_cycle_")
-        }
-        state["preset_mode"] = st.preset
-        telemetry = self.duty_cycle.telemetry(room)
-        if telemetry:
-            state.update(telemetry)
-        if self.duty_cycle.has_preset(room):
-            # 쉬는 프리셋도 기억한 목표를 보여 줘요 / A paused preset shows
-            # its remembered target too.
-            state[SERVICE_SET_TEMPERATURE] = st.user_setpoint
-        device.info.state = state
-        device.update_callbacks()
-
     def _optimistic_temper_state(self, room_id: int, **fields: Any) -> None:
         """Convenience wrapper for temper entities — keeps the v1.4.3 call
         sites working unchanged while the heavy lifting moves to
         ``_optimistic_state``."""
         self._optimistic_state(f"{BRAND_PREFIX}_temper_{room_id}", dict(fields))
-
-    def restore_duty_cycle_state(
-        self, room: int, preset: str, setpoint: float | None = None,
-        heating: bool = False, pulse_at: datetime | None = None,
-    ) -> bool:
-        """HA 재시작 후 객실 듀티 사이클 복원 — Restore a room's duty cycle.
-
-        ``climate.py`` 가 RestoreEntity 로 읽어온 마지막 상태를 넘겨 호출합니다.
-        컨트롤러 상태를 되살린 뒤, 다음 폴링을 기다리지 않고 엔티티
-        속성에 즉시 반영해 재시작 직후에도 UI 가 올바른 프리셋을 보여줍니다.
-
-        Called by ``climate.py`` with the last state RestoreEntity recovered.
-        Revives the controller state, then pushes it into the entity right away
-        so the UI shows the correct preset immediately instead of reverting to
-        'none' until the next poll.
-
-        게이트웨이별 진입점입니다 — center.py / controller.py 에는 듀티 사이클
-        컨트롤러가 없으므로 이 메서드도 없습니다. climate.py 는 존재 여부를
-        확인하고 호출합니다.
-        Gateway-specific entry point: center.py / controller.py have no
-        duty-cycle controller and therefore no such method, so climate.py
-        checks for it before calling.
-        """
-        if not self.duty_cycle.restore_room(room, preset, setpoint, heating, pulse_at):
-            return False
-        state = self.duty_cycle.get_room(room)
-        if state is not None:
-            self._optimistic_temper_state(
-                room,
-                preset_mode=state.preset,
-                **{SERVICE_SET_TEMPERATURE: state.user_setpoint},
-            )
-        return True
 
     def get_devices_from_domain(self, domain: str) -> list:
         """플랫폼별 등록된 장치 목록을 반환합니다 — Get devices for a HA platform.
@@ -1159,16 +909,7 @@ class BestinIparkAppAPI:
                 )
 
     def _room_heating(self, room: int) -> bool:
-        """이 방이 난방 중인가 / Is this room heating or duty-cycled?
-
-        방금 받은 폴링 응답의 원래 모드(raw_mode)로 판단합니다. 듀티 사이클
-        프리셋이 걸린 방은 OFF 구간에도 난방 중으로 칩니다.
-
-        Judged from the raw mode of the latest poll reply. A room on a
-        duty-cycle preset counts as heating even during its off phase.
-        """
-        if self.duty_cycle.has_preset(room):
-            return True
+        """Use the mode reported by the last wallpad poll."""
         suffix = f"_temper_{room}"
         for device_id, device in self.devices.items():
             state = device.info.state
@@ -1320,7 +1061,6 @@ class BestinIparkAppAPI:
             "rooms_found": sorted(key_str(k) for k, v in self._room_exists.items() if v),
             "unit_cnt": dict(self._unit_cnt),
             "backed_off": sorted(key_str(k) for k in self._class_backed_off),
-            "room_sensors": {str(k): v for k, v in self.room_sensors.items()},
             "last_bad_reply": dict(self._diag("_last_bad_reply", dict)),
             "events": list(self._diag("_events", lambda: deque(maxlen=300))),
         }
@@ -1539,58 +1279,7 @@ class BestinIparkAppAPI:
                 # 부가 정보 — auxiliary fields for our own use / debugging
                 "raw_mode": mode,
                 "raw_status": unit_status,
-                # 듀티 사이클 프리셋 — the duty-cycle presets.
-                "preset_modes": list(PRESET_MODES_DUTY),
             }
-            # 듀티 사이클 활성화 시 컨트롤러에 현재 온도 + 사용자 setpoint
-            # 갱신. 듀티 사이클 활성 객실은 사용자의 true setpoint 가 표시됩니다.
-            # When the slow duty-cycle controller is active, push the latest
-            # measured temperature into it; controlled rooms display the user's
-            # true setpoint rather than the wallpad's currently-elevated echo.
-            self.duty_cycle.upsert_current_temp(device_number, current)
-            if setpoint is not None:
-                # 벽에서 바꾼 것을 알아차려요 / Notice changes made at the wall.
-                self.duty_cycle.wall_report(
-                    device_number, mode in ("on", "heat"), setpoint
-                )
-            if device_number in self.room_sensors:
-                # 매핑된 센서가 살아 있으면 그 값을 표시하고, 월패드 값은 속성으로
-                # 남깁니다. Show the mapped sensor while it is live and keep the
-                # wallpad's own reading as an attribute.
-                value["wallpad_temperature"] = current
-                value["temperature_sensor"] = self.room_sensors[device_number]
-                self.duty_cycle.set_sensor_temp(
-                    device_number,
-                    *room_sensor_reading(
-                        self.hass.states.get(self.room_sensors[device_number])
-                    ),
-                )
-                # 센서가 조용하면 제어기가 쓰는 추정값이 보여요.
-                # With the sensor quiet, the controller's estimate shows.
-                sensor_temp = self.duty_cycle.room_temp(device_number)
-                existing = self.devices.get(f"{BRAND_PREFIX}_temper_{device_number}")
-                previous = (
-                    existing.info.state.get(ATTR_CURRENT_TEMPERATURE)
-                    if existing is not None and isinstance(existing.info.state, dict)
-                    else None
-                )
-                value[ATTR_CURRENT_TEMPERATURE] = self._room_temperature(
-                    sensor_temp, current, previous
-                )
-            room_state = self.duty_cycle.get_room(device_number)
-            if room_state is not None:
-                value["preset_mode"] = room_state.preset
-                # 컨트롤러 텔레메트리 — climate.py 가 속성으로 보여 줘요.
-                # 'none' 프리셋에서는 키가 없어요.
-                # Controller telemetry for climate.py's attributes; absent
-                # on the 'none' preset.
-                telemetry = self.duty_cycle.telemetry(device_number)
-                if telemetry:
-                    value.update(telemetry)
-                if self.duty_cycle.has_preset(device_number):
-                    value[SERVICE_SET_TEMPERATURE] = room_state.user_setpoint
-            else:
-                value["preset_mode"] = PRESET_NONE
             # 'unit_cnt' 를 초과하는 방 번호는 제어 가능한 온도조절기가
             # 아닙니다. v1.4.3~v1.4.10 은 이 값을 'Heating supply' 센서로
             # 노출했지만, 그것은 어디까지나 추측이었습니다 — 실사용 기기에서
@@ -1767,25 +1456,12 @@ class BestinIparkAppAPI:
             )
             return
 
-        # 온도조절기는 표준 HA preset_mode 와 setpoint 양쪽을 수용합니다.
-        # Thermostat: accept both standard HA preset_mode and setpoint changes.
         if device_type == "temper":
+            if kwargs and ("preset_mode" in kwargs or "preset" in kwargs):
+                return
             self._wake_thermostat_poll(room_id)
-            preset = _extract_preset_mode(kwargs)
             temper_id = f"{BRAND_PREFIX}_temper_{room_id}"
             before = self._snapshot_state(temper_id)
-            if preset is not None:
-                profile = self.duty_cycle.set_preset(room_id, preset)
-                # 즉시 UI 반영 — optimistic update for snappy preset feedback.
-                self._optimistic_temper_state(room_id, preset_mode=preset)
-                # passthrough preset (none) → 서버에 직접 setpoint+모드 송신
-                # 'none' preset → push canonical setpoint straight to server
-                if not profile.active:
-                    ok = await self.send_temper_raw_command(
-                        room_id, f"on/{profile.canonical_setpoint_c:g}"
-                    )
-                    self._check_accepted(ok, temper_id, before, "temper")
-                return
 
             # OFF 감지 — climate.py 가 "off/<temp>" 를 보낼 때 setpoint 추출
             # 후 'on/' 으로 송신하던 v1.4.2 까지의 버그 수정. 명시적 OFF 인
@@ -1798,25 +1474,9 @@ class BestinIparkAppAPI:
             if isinstance(raw_room, str) and raw_room.lower().startswith("off/"):
                 target = _extract_temper_setpoint(value, kwargs)
                 if target is None:
-                    room_state = self.duty_cycle.get_room(room_id)
-                    target = (
-                        room_state.user_setpoint
-                        if room_state is not None
-                        else 22.0
-                    )
-                # OFF 는 프리셋을 쉬게 해요. 켜면 다시 돌아요. 프리셋이 걸린
-                # 방은 월패드 설정 온도를 그대로 실어 보내요.
-                # OFF pauses the preset; turning the room on resumes it. A room
-                # on a preset carries the wall setpoint unchanged.
-                temp = self.duty_cycle.command_temp(room_id, target)
-                if (
-                    self.duty_cycle.has_preset(room_id)
-                    and not self.duty_cycle.is_active_for(room_id)
-                ):
-                    self.duty_cycle.set_setpoint(room_id, target)
-                self.duty_cycle.turn_off(room_id, target)
+                    target = 22.0
                 self._optimistic_temper_state(room_id, **{ATTR_HVAC_MODE: HVACMode.OFF})
-                ok = await self.send_temper_raw_command(room_id, f"off/{temp:g}")
+                ok = await self.send_temper_raw_command(room_id, f"off/{target:g}")
                 self._check_accepted(ok, temper_id, before, "temper")
                 return
 
@@ -1831,18 +1491,6 @@ class BestinIparkAppAPI:
                         SERVICE_SET_TEMPERATURE: target,
                     },
                 )
-                room_state = self.duty_cycle.get_room(room_id)
-                if room_state is not None and self.duty_cycle.is_active_for(room_id):
-                    # 듀티 사이클 활성 — 컨트롤러에만 보관, 다음 tick 에서 적용
-                    # Duty-cycle active — store in controller; next tick applies.
-                    self.duty_cycle.set_setpoint(room_id, target)
-                    return
-                # 쉬던 프리셋은 다시 돌아요 / A paused preset resumes.
-                if self.duty_cycle.resume(room_id, target):
-                    return
-                # 듀티 사이클 비활성 — 서버에 직접 송신 (기존 동작)
-                # Duty-cycle inactive — pass straight through to the server.
-                self.duty_cycle.set_setpoint(room_id, target)
                 ok = await self.send_temper_raw_command(room_id, f"on/{target:g}")
                 self._check_accepted(ok, temper_id, before, "temper")
                 return
@@ -1914,13 +1562,7 @@ class BestinIparkAppAPI:
         )
 
     async def send_temper_raw_command(self, room: int, ctrl_action: str) -> bool:
-        """듀티 사이클 컨트롤러용 저수준 호출 — Low-level helper used by the duty-cycle controller.
-
-        Bypasses the normal enqueue / duty-cycle-routing logic so the
-        controller can send its own manipulated on/off pulses. ``ctrl_action``
-        is e.g. "on/27" or "off/22" — exactly what the wallpad expects in
-        ``req_ctrl_action``.
-        """
+        """Send a room power command and setpoint to the wall thermostat."""
         cls = DEVICE_CLASSES["temper"]
         return await self._request_control(cls, f"room{room}", ctrl_action, room)
 
@@ -2044,16 +1686,6 @@ def _predict_ventil_state(value: Any) -> dict[str, Any]:
         "speed_list": [SPEED_STR_LOW, SPEED_STR_MEDIUM, SPEED_STR_HIGH],
         ATTR_PRESET_MODE: None,
     }
-
-
-def _extract_preset_mode(kwargs: dict | None) -> str | None:
-    """climate.py 가 보낸 preset_mode 인자를 추출 — Pull preset_mode out of kwargs.
-
-    The shared climate entity calls ``enqueue_command(preset_mode="...")``.
-    """
-    if not kwargs:
-        return None
-    return kwargs.get("preset_mode") or kwargs.get("preset")
 
 
 def _extract_temper_setpoint(value: Any, kwargs: dict | None) -> float | None:

@@ -100,7 +100,6 @@ from .iparkapp_const import (
     LOGIN_DATA_PATH,
     LOGIN_LANDING_PATH,
     USER_AGENT,
-    ROOM_SETTING_PREFIXES,
 )
 
 
@@ -108,9 +107,6 @@ from .iparkapp_const import (
 # hassfest does not allow URLs in translation strings, so they go in as placeholders.
 _GUIDE_BASE = "https://github.com/dlxmax/ha-bestin-fork/blob/main/guide"
 CENTER_GUIDE_URL = f"{_GUIDE_BASE}/center.md"
-DUTY_CYCLE_GUIDE_URL = (
-    f"{_GUIDE_BASE}/iparkapp.md#슬로우-듀티-사이클-제어--slow-duty-cycle-control"
-)
 
 def v2_new_uuid() -> str:
     """공식 앱과 같은 모양의 기기 UUID / A device UUID shaped like the app's.
@@ -1513,27 +1509,18 @@ class OptionsFlowHandler(OptionsFlow):
         errors = {}
 
         if user_input is not None:
-            # 기기 페이지에서 저장한 방별 설정은 그대로 둬요.
-            # Keep the per-room settings saved from the device page.
-            kept = {
-                key: value for key, value in self.entry.options.items()
-                if key.startswith(ROOM_SETTING_PREFIXES)
-            }
             if CONF_SCAN_INTERVAL in user_input:
                 # 숫자 칸은 소수로 줘요 / The number box gives a float.
                 user_input = {
                     **user_input, CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL])
                 }
-            return self.async_create_entry(title="", data={**kept, **user_input})
+            return self.async_create_entry(title="", data=user_input)
 
         return self.async_show_form(
             step_id="settings",
             data_schema=self.get_data_schema(),
             errors=errors,
-            description_placeholders={
-                "duty_cycle_guide_url": DUTY_CYCLE_GUIDE_URL,
-                **self._call_placeholders(),
-            },
+            description_placeholders=self._call_placeholders(),
         )
 
     def _diagnostics_link(self) -> str:

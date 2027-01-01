@@ -65,7 +65,7 @@ for _name in (
 pkg = types.ModuleType("bst")
 pkg.__path__ = [REPO]
 sys.modules["bst"] = pkg
-for _name in ("bst.const", "bst.duty_cycle"):
+for _name in ("bst.const",):
     _fake(_name)
 sys.modules["bst.const"].LOGGER = logging.getLogger("test")
 
@@ -240,19 +240,6 @@ check("  ...and re-probes itself",
 # --- v1.4.15: thermostats are polled every THERMOSTAT_POLL_SECONDS ----------
 # v1.4.20: ...room by room. A heating room is asked every 5 minutes and an off
 # room every 30, regardless of what the other rooms are doing.
-class _Duty:
-    def __init__(self, active_rooms):
-        self.active_rooms = set(active_rooms)
-
-    def any_active(self):
-        return bool(self.active_rooms)
-
-    def is_active_for(self, room):
-        return room in self.active_rooms
-
-    has_preset = is_active_for
-
-
 class _Dev:
     def __init__(self, state):
         self.info = types.SimpleNamespace(state=state)
@@ -261,9 +248,8 @@ class _Dev:
 ALL_ROOMS = set(ipc.ROOM_PROBE_RANGE)
 
 
-def thermo_api(duty_rooms=(), on_rooms=(), answers=True):
+def thermo_api(on_rooms=(), answers=True):
     api = make_api([])
-    api.duty_cycle = _Duty(duty_rooms)
     api.devices = {
         f"bestin_temper_{n}": _Dev({"raw_mode": "on" if n in on_rooms else "off"})
         for n in ipc.ROOM_PROBE_RANGE
@@ -307,9 +293,6 @@ check("other classes polled every time", sum(1 for key, _ in api7.calls if key =
 api8 = thermo_api()
 check("all off: thermostats polled 3 times in 69 minutes", run_polls(api8, 70), 3)
 
-api9 = thermo_api(duty_rooms=ALL_ROOMS)
-check("duty-cycled room counts as heating", run_polls(api9, 10), 2)
-
 api10 = thermo_api()
 check("HA command wakes the 5 minute poll (the rooms checked is just that one)",
       run_polls(api10, 10, lambda i: i == 0 and api10._wake_thermostat_poll(1)), 1)
@@ -320,11 +303,6 @@ run_polls(api15, 10)
 check("one room heating: that room asked every 5 minutes", temper_count(api15, 2), 2)
 check("  ...the off rooms are not asked again", temper_count(api15, 1), 1)
 check("  ...nor the rest", temper_count(api15, 5), 1)
-
-api16 = thermo_api(duty_rooms={3})
-run_polls(api16, 10)
-check("duty-cycled room alone is asked every 5 minutes",
-      (temper_count(api16, 3), temper_count(api16, 4)), (2, 1))
 
 api17 = thermo_api(on_rooms={2})
 run_polls(api17, 1)

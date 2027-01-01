@@ -6,8 +6,6 @@ from typing import Any, Optional
 
 from homeassistant.components.fan import (
     DOMAIN as FAN_DOMAIN,
-    ATTR_PRESET_MODE,
-    ATTR_PRESET_MODES,
     FanEntity,
     FanEntityFeature,
 )
@@ -27,7 +25,6 @@ from .const import (
     UNITE3_VERSION,
     SPEED_STR_LOW,
     NEW_FAN,
-    PRESET_NV,
 )
 from .device import BestinDevice
 from .hub import BestinHub
@@ -89,15 +86,11 @@ class BestinFan(BestinDevice, FanEntity):
         state = self._device_info.state
         if isinstance(state, dict):
             self._speed_list = state.get("speed_list")
-            self._preset_modes = state.get(ATTR_PRESET_MODES)
             if self._speed_list:
                 self._supported_features |= FanEntityFeature.SET_SPEED
-            if self._preset_modes:
-                self._supported_features |= FanEntityFeature.PRESET_MODE
         else:
             # iparkapp: simple on/off ventil, no speed levels / presets.
             self._speed_list = None
-            self._preset_modes = None
 
     @property
     def is_on(self) -> bool:
@@ -146,20 +139,6 @@ class BestinFan(BestinDevice, FanEntity):
                 await self.enqueue_command(STATE_ON)
             else:
                 await self.enqueue_command(set_percentage=percentage)
-
-    @property
-    def preset_mode(self) -> str:
-        """Return the preset mode."""
-        return self._device_info.state[ATTR_PRESET_MODE]
-
-    @property
-    def preset_modes(self) -> list:
-        """Return the list of available preset modes."""
-        return self._preset_modes
-
-    async def async_set_preset_mode(self, preset_mode: str) -> None:
-        """Set the preset mode of the fan."""
-        await self.enqueue_command(preset_mode=preset_mode == PRESET_NV)
 
     async def async_turn_on(
         self,

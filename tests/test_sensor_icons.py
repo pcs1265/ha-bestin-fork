@@ -208,11 +208,7 @@ check("route without the option: available",
 with open(f"{REPO}/icons.json", encoding="utf-8") as f:
     thermostat = json.load(f)["entity"]["climate"]["thermostat"]
 check("thermostat default icon", thermostat["default"], "mdi:thermostat-box")
-check(
-    "preset dropdown icons unchanged",
-    thermostat["state_attributes"]["preset_mode"]["default"],
-    "mdi:thermostat",
-)
+check("no preset dropdown icons", "preset_mode" in thermostat.get("state_attributes", {}), False)
 
 print()
 print("FAILURES:", failures if failures else "none")

@@ -209,7 +209,6 @@
             },
             "settings": {
                 "title": "설정 / Settings",
-                "description": "방마다 온도계와 밸브 열림 시간, 야간 절약, 펄스 순서는 BESTIN Heating 기기 페이지에서 설정해요. 난방 프리셋이 작동하는 방식은 [가이드]({duty_cycle_guide_url})를 보세요. / Each room's thermometer and valve open time, the night setback and the pulse order are on the BESTIN Heating device page. How the heating presets work: [guide]({duty_cycle_guide_url}).",
                 "data": {
                     "max_send_retry": "최대 전송 재시도 / Max Send Retry",
                     "packet_viewer": "패킷 뷰어 / Packet Viewer",
@@ -224,7 +223,7 @@
                     "scan_interval": "⚠ 간격이 짧으면 계정이 차단될 수 있어요. 기기마다 간격에 한 번씩 읽어요. / ⚠ Short intervals can get the account blocked. Each device is read once per interval.",
                     "car_poll": "차량이 들어오거나 나가면 차량 번호와 함께 이벤트를 보내요. 자동화에 쓰려면 '2분마다'를 고르세요. ⚠ '2분마다'로 두면 요청이 시간당 30번 늘어나서 계정이 차단될 수 있어요. / Fires an event with the plate when a car enters or leaves. Pick every 2 minutes if an automation uses it. ⚠ Every 2 minutes adds 30 requests an hour, which can get the account blocked.",
                     "energy_reads": "하루 한 번을 고르면 0시 10분에 읽고, 값이 전날과 같으면 한 시간마다 다시 읽어요 (최대 6번). 이때 오늘 전기 사용량은 '사용할 수 없음'으로 표시돼요. / Once a day reads at 00:10, then hourly while the figures haven't changed (up to 6 times). Electricity today is then unavailable.",
-                    "frequent_reads": "나머지 기기는 스캔 간격마다 읽고, 난방은 켜진 방은 30분마다, 꺼진 방은 2시간마다 읽어요. 듀티 사이클 방은 펄스가 끝날 때마다 읽어요. 요청이 너무 많으면 계정이 차단될 수 있어요. 현재 설정으로는 시간당 약 {calls_per_hour}번이고, 지난 1시간에는 {calls_last_hour}번 요청했어요. / Other devices are read every scan interval, heating rooms every 30 minutes when on and every 2 hours when off. A duty-cycled room is read after each pulse. Too many requests can get the account blocked. With these settings: about {calls_per_hour} requests an hour; the last hour: {calls_last_hour}.",
+                    "frequent_reads": "나머지 기기는 스캔 간격마다 읽고, 난방은 켜진 방은 30분마다, 꺼진 방은 2시간마다 읽어요. 요청이 너무 많으면 계정이 차단될 수 있어요. 현재 설정으로는 시간당 약 {calls_per_hour}번이고, 지난 1시간에는 {calls_last_hour}번 요청했어요. / Other devices are read every scan interval, heating rooms every 30 minutes when on and every 2 hours when off. Too many requests can get the account blocked. With these settings: about {calls_per_hour} requests an hour; the last hour: {calls_last_hour}.",
                     "frequent_minutes": "⚠ 간격이 짧으면 계정이 차단될 수 있어요. 5분이면 위에서 고른 기기마다 요청이 시간당 12번, 15분이면 4번 늘어나요. / ⚠ Short intervals can get the account blocked. At 5 minutes, each device above adds 12 requests an hour; at 15 minutes, 4.",
                     "skip_reads": "고른 기기는 시작할 때도 읽지 않아요. 엔티티를 모두 사용 안 함으로 바꾼 기기도 읽지 않아요. / Never read, not even at startup. A device whose entities are all disabled isn't read either."
                 }
@@ -266,92 +265,6 @@
         "button": {
             "refresh": {
                 "name": "지금 새로 읽기"
-            }
-        },
-        "climate": {
-            "thermostat": {
-                "state_attributes": {
-                    "preset_mode": {
-                        "state": {
-                            "none": "월패드 제어 / Wall unit",
-                            "duty_cycle": "듀티 사이클 / Duty cycle",
-                            "away": "외출 / Away",
-                            "frost": "동파 방지 / Frost",
-                            "comfort": "쾌적 / Comfort",
-                            "eco": "절약 / Eco",
-                            "sleep": "수면 / Sleep",
-                            "vacation": "휴가 / Vacation",
-                            "boost": "급속 / Boost"
-                        }
-                    }
-                }
-            }
-        },
-        "number": {
-            "valve_open_time": {
-                "name": "{num}. {room} 밸브 열림 시간"
-            },
-            "night_setback_pulses": {
-                "name": "듀티 사이클 야간 시간당 펄스"
-            },
-            "duty_min_rest": {
-                "name": "듀티 사이클 최소 휴지"
-            },
-            "slab_upkeep_minutes": {
-                "name": "듀티 사이클 바닥 유지 최대 펄스 간격"
-            },
-            "slab_upkeep_ceiling": {
-                "name": "듀티 사이클 바닥 유지 중단 온도차"
-            },
-            "boost_minutes": {
-                "name": "듀티 사이클 부스트 시간"
-            }
-        },
-        "select": {
-            "thermometer": {
-                "name": "{num}. {room} 온도계",
-                "state": {
-                    "wallpad": "월패드 / Wallpad"
-                }
-            },
-            "night_pulses": {
-                "name": "{num}. {room} 야간 시간당 펄스",
-                "state": {
-                    "house": "난방 설정 따르기",
-                    "off": "야간 한도 없음"
-                }
-            }
-        },
-        "sensor": {
-            "heating_valve_open_today": {
-                "name": "오늘 밸브 열린 시간"
-            },
-            "valve_open_today": {
-                "name": "{num}. {room} 오늘 밸브 열린 시간"
-            },
-            "duty": {
-                "name": "{num}. {room} 듀티"
-            }
-        },
-        "switch": {
-            "night_setback": {
-                "name": "듀티 사이클 야간 절약"
-            },
-            "boost": {
-                "name": "{num}. {room} 부스트"
-            }
-        },
-        "text": {
-            "duty_pulse_order": {
-                "name": "듀티 사이클 펄스 순서"
-            }
-        },
-        "time": {
-            "night_setback_start": {
-                "name": "듀티 사이클 야간 절약 시작"
-            },
-            "night_setback_end": {
-                "name": "듀티 사이클 야간 절약 종료"
             }
         }
     },

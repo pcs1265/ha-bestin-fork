@@ -209,7 +209,6 @@
             },
             "settings": {
                 "title": "Settings",
-                "description": "Each room's thermometer and valve open time, the night setback and the pulse order are on the BESTIN Heating device page. How the heating presets work: [guide]({duty_cycle_guide_url}).",
                 "data": {
                     "max_send_retry": "Max Send Retry",
                     "packet_viewer": "Packet Viewer",
@@ -224,7 +223,7 @@
                     "scan_interval": "⚠ Short intervals can get the account blocked. Each device is read once per interval.",
                     "car_poll": "Fires an event with the plate when a car enters or leaves. Pick every 2 minutes if an automation uses it. ⚠ Every 2 minutes adds 30 requests an hour, which can get the account blocked.",
                     "energy_reads": "Once a day reads at 00:10, then hourly while the figures haven't changed (up to 6 times). Electricity today is then unavailable.",
-                    "frequent_reads": "Other devices are read every scan interval, heating rooms every 30 minutes when on and every 2 hours when off. A duty-cycled room is read after each pulse. Too many requests can get the account blocked. With these settings: about {calls_per_hour} requests an hour; the last hour: {calls_last_hour}.",
+                    "frequent_reads": "Other devices are read every scan interval, heating rooms every 30 minutes when on and every 2 hours when off. Too many requests can get the account blocked. With these settings: about {calls_per_hour} requests an hour; the last hour: {calls_last_hour}.",
                     "frequent_minutes": "⚠ Short intervals can get the account blocked. At 5 minutes, each device above adds 12 requests an hour; at 15 minutes, 4.",
                     "skip_reads": "Never read, not even at startup. A device whose entities are all disabled isn't read either."
                 }
@@ -266,92 +265,6 @@
         "button": {
             "refresh": {
                 "name": "Refresh now"
-            }
-        },
-        "climate": {
-            "thermostat": {
-                "state_attributes": {
-                    "preset_mode": {
-                        "state": {
-                            "none": "Wall unit",
-                            "duty_cycle": "Duty cycle",
-                            "away": "Away",
-                            "frost": "Frost",
-                            "comfort": "Comfort",
-                            "eco": "Eco",
-                            "sleep": "Sleep",
-                            "vacation": "Vacation",
-                            "boost": "Boost"
-                        }
-                    }
-                }
-            }
-        },
-        "number": {
-            "valve_open_time": {
-                "name": "{num}. {room} valve open time"
-            },
-            "night_setback_pulses": {
-                "name": "Duty cycle night pulses per hour"
-            },
-            "duty_min_rest": {
-                "name": "Duty cycle minimum rest"
-            },
-            "slab_upkeep_minutes": {
-                "name": "Duty cycle slab upkeep max interval"
-            },
-            "slab_upkeep_ceiling": {
-                "name": "Duty cycle slab upkeep stop above target"
-            },
-            "boost_minutes": {
-                "name": "Duty cycle boost length"
-            }
-        },
-        "select": {
-            "thermometer": {
-                "name": "{num}. {room} thermometer",
-                "state": {
-                    "wallpad": "Wallpad"
-                }
-            },
-            "night_pulses": {
-                "name": "{num}. {room} night pulses per hour",
-                "state": {
-                    "house": "Heating setting",
-                    "off": "No night cap"
-                }
-            }
-        },
-        "sensor": {
-            "heating_valve_open_today": {
-                "name": "Valve open today"
-            },
-            "valve_open_today": {
-                "name": "{num}. {room} valve open today"
-            },
-            "duty": {
-                "name": "{num}. {room} duty"
-            }
-        },
-        "switch": {
-            "night_setback": {
-                "name": "Duty cycle night setback"
-            },
-            "boost": {
-                "name": "{num}. {room} boost"
-            }
-        },
-        "text": {
-            "duty_pulse_order": {
-                "name": "Duty cycle pulse order"
-            }
-        },
-        "time": {
-            "night_setback_start": {
-                "name": "Duty cycle night setback start"
-            },
-            "night_setback_end": {
-                "name": "Duty cycle night setback stop"
             }
         }
     },

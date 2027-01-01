@@ -18,12 +18,8 @@ PLATFORMS: list[Platform] = [
     Platform.FAN,
     Platform.LIGHT,
     Platform.LOCK,
-    Platform.NUMBER,
-    Platform.SELECT,
     Platform.SENSOR,
     Platform.SWITCH,
-    Platform.TEXT,
-    Platform.TIME,
 ]
 
 LOGGER = logging.getLogger(__package__)
@@ -181,8 +177,6 @@ SPEED_STR_LOW = "low"
 SPEED_STR_MEDIUM = "mid"
 SPEED_STR_HIGH = "high"
 
-PRESET_NONE = "none"
-PRESET_NV = "natural_ventilation"
 
 BRAND_PREFIX = "bestin"
 

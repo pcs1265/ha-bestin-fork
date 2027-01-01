@@ -67,7 +67,7 @@ for _name in (
 pkg = types.ModuleType("bst")
 pkg.__path__ = [REPO]
 sys.modules["bst"] = pkg
-for _name in ("bst.const", "bst.duty_cycle", "bst.iparkapp_const"):
+for _name in ("bst.const", "bst.iparkapp_const"):
     _fake(_name)
 sys.modules["bst.const"].LOGGER = logging.getLogger("test")
 

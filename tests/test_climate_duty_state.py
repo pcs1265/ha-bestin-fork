@@ -1,4 +1,4 @@
-"""Offline tests: a duty-cycled room shows heat, with heating or idle.
+"""Offline checks for wall thermostat state.
 
 Loads the real climate.py with stubbed Home Assistant modules and calls its
 properties on a plain object holding the device state.
@@ -69,7 +69,7 @@ _mod("bst.device", BestinDevice=type("BestinDevice", (), {}))
 _mod("bst.hub")
 _mod("bst.iparkapp_const")
 
-for name in ("duty_cycle", "climate"):
+for name in ("climate",):
     spec = importlib.util.spec_from_file_location(f"bst.{name}", f"{REPO}/{name}.py")
     m = importlib.util.module_from_spec(spec)
     sys.modules[f"bst.{name}"] = m
@@ -88,7 +88,6 @@ def check(label, got, want):
 
 def entity(**state):
     e = types.SimpleNamespace(_device_info=types.SimpleNamespace(state=state))
-    e._duty_cycling = lambda: C._duty_cycling(e)
     return e
 
 
@@ -96,21 +95,12 @@ def show(e):
     return C.hvac_mode.fget(e), C.hvac_action.fget(e)
 
 
-check("pulse: heat, heating", show(entity(
-    hvac_mode="heat", preset_mode="comfort", duty_cycle_pct=100.0, duty_cycle_phase="on",
-)), ("heat", "heating"))
-check("rest: heat, idle (wallpad says off)", show(entity(
-    hvac_mode="off", preset_mode="comfort", duty_cycle_pct=50.0, duty_cycle_phase="off",
-)), ("heat", "idle"))
-check("at target, no pulse yet: heat, idle", show(entity(
-    hvac_mode="off", preset_mode="eco", duty_cycle_pct=0.0,
-)), ("heat", "idle"))
-check("preset none: wallpad's own mode", show(entity(
-    hvac_mode="off", preset_mode="none",
+check("ignore old pulse state", show(entity(
+    hvac_mode="off", duty_cycle_pct=50.0, duty_cycle_phase="on",
 )), ("off", None))
-check("plain heat on a sensor (preset none): heat, idle", show(entity(
-    hvac_mode="off", preset_mode="none", duty_cycle_pct=50.0, duty_cycle_phase="off",
-)), ("heat", "idle"))
+check("no preset or restore hooks", any(name in vars(C) for name in (
+    "async_set_preset_mode", "async_restore_last_state", "extra_restore_state_data",
+)), False)
 check("RS-485 keeps its own action", show(entity(
     hvac_mode="heat", preset_mode="comfort", hvac_action="idle",
 )), ("heat", "idle"))

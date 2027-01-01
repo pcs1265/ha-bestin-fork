@@ -198,8 +198,6 @@ class BestinUnite3API(BestinCenterAPI):
                 self.hass, self.read_energy_on_the_hour, minute=ENERGY_POLL_MINUTE, second=0
             ),
         ]
-        self._track_room_sensors()
-        self.duty_cycle.start(self.hass)
 
     async def stop(self) -> None:
         self._stopped = True

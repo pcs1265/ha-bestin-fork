@@ -182,21 +182,10 @@ controller = _load("controller")
 
 
 def new_ctrl():
-    """A bare controller (no __init__) with the duty-cycle state it needs."""
+    """A bare controller without a bus connection."""
     ctrl = object.__new__(controller.BestinController)
     ctrl.hass = None
     ctrl.queue = controller.AsyncQueue()
-    ctrl.room_sensors = {}
-    ctrl._room_sensor_unsub = {}
-    ctrl._seeded_rooms = set()
-    ctrl._room_last = {}
-    ctrl._room_fed = {}
-    ctrl._room_raw = {}
-    ctrl.duty_cycle = controller.DutyCycleController(
-        send_command=ctrl._send_duty_pulse,
-        on_state_change=ctrl._duty_cycle_changed,
-        acked=True,
-    )
     return ctrl
 hub_module = _load("hub")
 sensor = _load("sensor")
@@ -313,9 +302,8 @@ for label, data, has_version, want in (
     entity._device_info = types.SimpleNamespace(state={})
     check(f"thermostat step on {label}", entity.target_temperature_step, want)
 
-# A duty-cycle room on a preset takes half degrees (judged on the room
-# sensor); on 'none' it keeps the wallpad's whole degrees.
-for preset, want in (("duty_cycle", 0.5), ("away", 0.5), ("none", 1.0)):
+# Old preset attributes cannot change the device's setpoint precision.
+for preset, want in (("duty_cycle", 1.0), ("away", 1.0), ("none", 1.0)):
     hub = object.__new__(hub_module.BestinHub)
     hub.entry = types.SimpleNamespace(data={iparkapp_const.CONF_IPARKAPP_SITE: "x"})
     entity = object.__new__(climate.BestinClimate)
@@ -784,7 +772,7 @@ async def unanswered_command():
           ["light: Failed after 2 attempts, no ACK (room 3, value True, packet 02310d)"])
     check("failed command leaves the queue", sent[-1], "deleted")
 
-    # a waiting duty pulse hears the outcome: False when the tries run out,
+    # a waiting sender hears the outcome: False when the tries run out,
     # True on an ACK
     done = asyncio.get_running_loop().create_future()
     queue2 = dict(queue, send_retry=1, done=done, acknowledgment=None)
@@ -979,8 +967,12 @@ check("AI mode off", ctrl_o.parse_special_function(bytearray.fromhex("02280ac270
 check("a mode outside the valid set is ignored", ctrl_o.parse_special_function(bytearray.fromhex("02280ac27002" "0332" "23" "00")), None)
 check("an outside temperature above 60 is ignored", ctrl_o.parse_special_function(bytearray.fromhex("02280ac2703d" "0132" "23" "00")), None)
 
-# --- duty cycle on RS-485 ---------------------------------------------------
-import asyncio as _aio
+# A wallpad may still report the natural ventilation bit.
+_, fan_state = new_ctrl().parse_fan(bytearray.fromhex("0261809d801102000000"))
+check("fan retains power and speed", (fan_state["state"], fan_state["wind_speed"]), (True, 2))
+check("fan does not advertise presets", "preset_modes" in fan_state or "preset_mode" in fan_state, False)
+
+# Direct RS-485 thermostat commands
 
 ctrl_d = new_ctrl()
 ctrl_d.hub_id = "hub"
@@ -996,86 +988,36 @@ def _read(on=True, setpoint=22.0, current=21.0):
 
 
 def _feed(**kw):
-    ctrl_d.set_device("thermostat_1", ctrl_d._thermostat_state(1, _read(**kw)))
+    ctrl_d.set_device("thermostat_1", _read(**kw))
 
 
 def _queued():
     return [(q["sub_type"], q["value"]) for q in ctrl_d.queue.queue]
 
 
-def _pulse(ctrl_str, ack=True):
-    """Send a duty pulse, answer every queued packet (ACK or give up), and
-    return (what was queued, the exception or None)."""
-    async def run():
-        task = _aio.ensure_future(ctrl_d._send_duty_pulse(1, ctrl_str))
-        await _aio.sleep(0)
-        queued = _queued()
-        for q in list(ctrl_d.queue.queue):
-            await ctrl_d.queue.delete(q)
-            ctrl_d._settle(q, ack)
-        try:
-            await task
-        except Exception as ex:  # noqa: BLE001
-            return queued, ex
-        return queued, None
-    return _aio.run(run())
 
 
 _feed()
 st_d = ctrl_d.devices["bestin_thermostat_1"].info.state
-check("RS-485 thermostat offers the duty-cycle presets",
-      "duty_cycle" in st_d["preset_modes"], True)
-check("RS-485 room settings on", ctrl_d.room_settings(), (True, True))
-_aio.run(ctrl_d.enqueue_command("bestin_thermostat_1", None, preset_mode="duty_cycle"))
-check("preset picked on RS-485", ctrl_d.duty_cycle.has_preset(1), True)
-check("picking duty_cycle sends nothing by itself", _queued(), [])
-# a pulse while on at 22: only the raised setpoint goes out, rounded to 0.5
-_aio.run(ctrl_d._put_task("thermostat", 1, 0, "set_temperature", 22.5))
-# while that is queued, a stale read is not taken as a change at the wall
-before = ctrl_d.duty_cycle.rooms[1].last_report
-_feed(on=False, setpoint=19.0)
-check("no wall report while a command is queued",
-      ctrl_d.duty_cycle.rooms[1].last_report, before)
-ctrl_d.queue.queue.clear()
-ctrl_d._room_last[1] = (True, 22.0, 21.0)
-queued, err = _pulse("on/22.3")
-check("pulse sends only what differs", queued, [("set_temperature", 22.5)])
-check("an ACKed pulse goes through", err, None)
-# off: off first, then the user's setpoint
-ctrl_d._room_last[1] = (True, 22.5, 21.0)
-queued, err = _pulse("off/22")
-check("off goes out first, then the setpoint", queued,
-      [("mode", False), ("set_temperature", 22.0)])
-# the queue gave up (no ACK after every try): the pulse fails, so the
-# controller backs off and tries again instead of counting it sent
-ctrl_d._room_last[1] = (True, 22.0, 21.0)
-queued, err = _pulse("off/22", ack=False)
-check("a pulse with no ACK raises", (queued, type(err).__name__),
-      ([("mode", False)], "RuntimeError"))
-# nothing differs: nothing queued, nothing to wait for
-ctrl_d._room_last[1] = (False, 22.0, 21.0)
-queued, err = _pulse("off/22")
-check("a pulse with nothing to send returns at once", (queued, err), ([], None))
-# turning the room off from HA pauses the preset
-ctrl_d._room_last[1] = (True, 22.0, 21.0)
-_aio.run(ctrl_d.enqueue_command("bestin_thermostat_1", None, mode=False))
-check("off from HA pauses the preset", ctrl_d.duty_cycle.rooms[1].paused, True)
-check("off from HA is sent", _queued(), [("mode", False)])
-ctrl_d.queue.queue.clear()
-ctrl_d._room_last[1] = (False, 22.0, 21.0)
-_aio.run(ctrl_d.enqueue_command("bestin_thermostat_1", None, mode=True))
-check("on from HA resumes the preset", ctrl_d.duty_cycle.rooms[1].paused, False)
-check("resume leaves the sending to the controller", _queued(), [])
-# a new target while cycling is the controller's to apply
-_aio.run(ctrl_d.enqueue_command("bestin_thermostat_1", None, set_temperature=23.0))
-check("target while cycling", ctrl_d.duty_cycle.rooms[1].user_setpoint, 23.0)
-check("target while cycling sends nothing now", _queued(), [])
+check("RS-485 thermostat does not advertise presets",
+      "preset_modes" in st_d or "preset_mode" in st_d, False)
+check("wall temperature", st_d["current_temperature"], 21.0)
+asyncio.run(ctrl_d.enqueue_command("bestin_thermostat_1", None, preset_mode="duty_cycle"))
+asyncio.run(ctrl_d.enqueue_command("bestin_fan_0", None, preset_mode=True))
+check("obsolete presets send nothing", _queued(), [])
+for enabled in (False, True):
+    asyncio.run(ctrl_d.enqueue_command("bestin_thermostat_1", None, mode=enabled))
+    check("power does not overwrite temperature", _queued(), [("mode", enabled)])
+    ctrl_d.queue.queue.clear()
+asyncio.run(ctrl_d.enqueue_command("bestin_thermostat_1", None, set_temperature=23.5))
+check("direct setpoint", _queued(), [("set_temperature", 23.5)])
 # the same read every second does not rewrite the state
 _feed(on=True, setpoint=23.0, current=21.2)
 first = ctrl_d.devices["bestin_thermostat_1"].info.state
+_feed(on=True, setpoint=23.0, current=21.2)
 check("the same read keeps the same state",
-      ctrl_d._thermostat_state(1, _read(on=True, setpoint=23.0, current=21.2)) is first, True)
-check("restore is available", ctrl_d.restore_duty_cycle_state(2, "eco", 20.0, True), True)
+      ctrl_d.devices["bestin_thermostat_1"].info.state is first, True)
+check("no preset service", "async_set_preset_mode" in vars(climate.BestinClimate), False)
 check("setpoint clamped to the controller range",
       (setattr(ctrl_d, "heating_info", {"min_temp": 10, "max_temp": 30}),
        ctrl_d._clamp_setpoint(35.2))[1], 30.0)

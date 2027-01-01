@@ -257,20 +257,6 @@ async def async_setup_entry(
     )
     async_add_sensor()
 
-    # 듀티 사이클이 있는 경로만 (밸브 열림 시간 설정과 같은 조건).
-    # Only routes with the duty cycle (the same test as the valve open time).
-    from .room_settings import setup_room_settings
-    from .valve_sensor import HeatingValveOpenToday, RoomDuty, RoomValveOpenToday
-
-    setup_room_settings(
-        hass, entry, hub,
-        lambda support: support[1], RoomValveOpenToday, async_add_entities,
-        whole_device=(HeatingValveOpenToday,),
-    )
-    setup_room_settings(
-        hass, entry, hub,
-        lambda support: support[1], RoomDuty, async_add_entities,
-    )
 
 
 class BestinSensor(BestinDevice, SensorEntity):

@@ -68,7 +68,7 @@ for _name in (
 pkg = types.ModuleType("bst")
 pkg.__path__ = [REPO]
 sys.modules["bst"] = pkg
-for _name in ("bst.const", "bst.duty_cycle"):
+for _name in ("bst.const",):
     _fake(_name)
 sys.modules["bst.const"].LOGGER = logging.getLogger("test")
 
@@ -146,7 +146,6 @@ def make_api(bodies):
     api._temper_room_next = {}
     api._unit_cnt = {}
     api.site = ENTRY_DATA["iparkapp_site"]
-    api.room_sensors = {}
     api._refresh_failures = 0
     api.last_update_time = ip.datetime.now()
     api.last_sess_refresh = ip.datetime.now()
