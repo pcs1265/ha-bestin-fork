@@ -1,6 +1,5 @@
 {
   "name": "BESTIN",
   "homeassistant": "2024.8.1",
-  "zip_release": true,
-  "filename": "bestin.zip"
+  "zip_release": false
 }
