@@ -817,12 +817,43 @@ class BestinController:
 
         return energy_state
 
+    def _matches_light_reply(self, packet: bytes, queue: dict) -> bool:
+        """Match a light reply to the latest transmission only."""
+        command = queue["command_packet"]
+        # Gen2 and AIO encode the room in the header. General uses byte 5.
+        if (
+            len(command) < 7
+            or len(packet) < 6
+            or packet[1] != command[1]
+            or packet[2] != len(packet)
+            or packet[4] != command[4]
+        ):
+            return False
+        if self.gateway_type == "General":
+            if len(packet) < 7 or (packet[5] & 0x0F) != (command[5] & 0x0F):
+                return False
+        if packet[3] == (command[3] | 0x80):
+            return True
+
+        # A Gen2 status reply (0x91) must confirm the addressed light and
+        # the requested field, including separate brightness and color writes.
+        if self.gateway_type != "Gen2" or packet[3] != 0x91 or gen2_state_layout(packet) is None:
+            return False
+        _, states = self.parse_state_gen2(packet)
+        light = states["light"].get(str(queue["pos_id"]))
+        field = queue["sub_type"] or ATTR_STATE
+        return light is not None and light.get(field) == queue["value"]
+
     def validate_response(self, packet: bytes, queue: dict):
         """Validate the response packet against the queued command"""
         command_packet = queue.get("command_packet")
         if command_packet is None:
             # 명령을 아직 보내지 않았으면 맞춰 볼 것이 없습니다 (laz- 의 포크).
             # Nothing sent yet, so nothing to match (from laz-'s fork).
+            return
+        if queue.get("device_type") == "light":
+            if self._matches_light_reply(packet, queue):
+                queue["acknowledgment"] = packet
             return
         header_byte = command_packet[1]
         if header_byte == 0x28 and command_packet[3] == 0x12:

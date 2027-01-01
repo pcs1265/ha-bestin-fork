@@ -976,6 +976,52 @@ _, fan_state = new_ctrl().parse_fan(bytearray.fromhex("0261809d801102000000"))
 check("fan retains power and speed", (fan_state["state"], fan_state["wind_speed"]), (True, 2))
 check("fan does not advertise presets", "preset_modes" in fan_state or "preset_mode" in fan_state, False)
 
+def light_ack_cases(gateway, opcode):
+    ctrl = new_ctrl()
+    ctrl.gateway_type = gateway
+    command = ctrl.make_light_packet(0x42, 1, 0, None, True)
+
+    def reply(index=3, value=opcode):
+        packet = bytearray(command)
+        packet[3] = opcode
+        packet[index] = value
+        packet[-1] = ctrl.calculate_checksum(packet)
+        return packet
+
+    room_index = 5 if gateway == "General" else 1
+    for label, packet, expected in (
+        ("current ACK", reply(), True),
+        ("previous attempt", reply(4, 0x41), False),
+        ("wrong room", reply(room_index, command[room_index] ^ 1), False),
+        ("wrong opcode", reply(3, 0x81 if opcode != 0x81 else 0x91), False),
+        ("wrong length", reply(2, len(command) - 1), False),
+        ("short reply", reply()[:4], False),
+        ("echo", command, False),
+    ):
+        item = {"device_type": "light", "command_packet": command, "acknowledgment": None}
+        ctrl.validate_response(packet, item)
+        check(f"{gateway} light: {label}", item["acknowledgment"] is not None, expected)
+
+
+for gateway, opcode in (("General", 0x81), ("Gen2", 0xA1), ("AIO", 0x92)):
+    light_ack_cases(gateway, opcode)
+
+
+# A real room 4 report contains one light, on at brightness 100.
+report = next(p for p in gen2_replies if p[1] == 0x34 and p[18:20] == bytes([1, 100]))
+for pos, field, value, expected in (
+    (0, None, True, True), (0, None, False, False), (1, None, True, False),
+    (0, _ColorMode.BRIGHTNESS, 100, True), (0, _ColorMode.BRIGHTNESS, 50, False),
+    (0, _ColorMode.COLOR_TEMP, report[20], True),
+):
+    item = {"device_type": "light", "pos_id": pos, "sub_type": field, "value": value,
+            "command_packet": gen2.make_light_packet(report[4], 4, pos, field, value),
+            "acknowledgment": None}
+    gen2.validate_response(report, item)
+    check(f"Gen2 status for light {pos} {field}={value}",
+          item["acknowledgment"] is not None, expected)
+
+
 # --- Local ventilation display and command regressions ----------------------
 fan_ctrl = new_ctrl()
 fan_ctrl.gateway_type = "General"
